@@ -8,7 +8,6 @@ struct TripDetailView: View {
     @Query private var favorites: [FavoritePlace]
     @State private var isSearching = false
     @State private var planner = TripPlannerViewModel()
-    @State private var liveNavigation: LiveNavigationLaunch?
 
     var body: some View {
         List {
@@ -88,9 +87,6 @@ struct TripDetailView: View {
                 ))
             }
         }
-        .fullScreenCover(item: $liveNavigation) { launch in
-            LiveNavigationView(request: launch.request, schedule: launch.schedule, startIndex: launch.startIndex)
-        }
     }
 
     private func favoriteButton(for stop: Stop, favorite: FavoritePlace?) -> some View {
@@ -168,7 +164,7 @@ struct TripDetailView: View {
             let next = request.waypoints[nextIndex]
             Section {
                 Button {
-                    liveNavigation = LiveNavigationLaunch(request: request, schedule: currentSchedule(for: request), startIndex: nextIndex)
+                    NavigationSession.shared.start(request: request, schedule: currentSchedule(for: request), startIndex: nextIndex)
                 } label: {
                     Label {
                         VStack(alignment: .leading) {
@@ -218,12 +214,4 @@ struct TripDetailView: View {
         default: "Neue Stopps werden vor dem Ziel eingefügt. Zum Umsortieren gedrückt halten und ziehen, nach rechts wischen für Favoriten."
         }
     }
-}
-
-/// Momentaufnahme der Eingaben beim Start der Live-Navigation.
-private struct LiveNavigationLaunch: Identifiable {
-    let id = UUID()
-    let request: PlanRequest
-    let schedule: TripSchedule?
-    let startIndex: Int
 }

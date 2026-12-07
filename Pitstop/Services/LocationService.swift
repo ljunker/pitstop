@@ -16,6 +16,8 @@ nonisolated struct LocationFix: Equatable, Sendable {
 final class LocationService {
     private(set) var latestFix: LocationFix?
     private(set) var isAuthorizationDenied = false
+    /// Wird bei jedem neuen Fix aufgerufen, unabhängig davon, ob gerade eine View beobachtet.
+    @ObservationIgnored var onFix: ((LocationFix) -> Void)?
 
     @ObservationIgnored private let manager = CLLocationManager()
     @ObservationIgnored private var updates: Task<Void, Never>?
@@ -41,12 +43,14 @@ final class LocationService {
                         isAuthorizationDenied = update.authorizationDenied || update.authorizationDeniedGlobally
                     }
                     guard let location = update.location else { continue }
-                    latestFix = LocationFix(
+                    let fix = LocationFix(
                         coordinate: Coordinate(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude),
                         horizontalAccuracy: location.horizontalAccuracy,
                         speed: location.speed,
                         timestamp: location.timestamp
                     )
+                    latestFix = fix
+                    onFix?(fix)
                 }
             } catch {
                 // Die Updates enden nur bei Abbruch; dann gibt es nichts weiter zu tun.
