@@ -1,0 +1,106 @@
+# Pitstop
+
+Roadtrip-Planer für iPhone. Plane Routen mit Zwischenstopps und Aufenthalten, berechne, wann du wo bist, und lass dich mit Live-Verkehr über alle Stopps ans Ziel navigieren.
+
+## Funktionen
+
+- **Trips planen** – Start, Ziel und beliebig viele Zwischenstopps, jeweils mit Aufenthaltsdauer. Stopps lassen sich umsortieren und als Favoriten merken.
+- **Zwei Planungsmodi**
+  - *Abfahrt um …*: Ab einer Abfahrtszeit vorwärts rechnen.
+  - *Ankunft um …*: Von einer Wunsch-Ankunft rückwärts rechnen, optional mit Puffer.
+- **Zeitplan** – Ankunft und Abfahrt je Stopp, Fahrzeit, Gesamtdauer und Strecke. Fahrzeiten berücksichtigen den zu erwartenden Verkehr zur jeweiligen Uhrzeit.
+- **Karte** – Gesamte Route mit allen Stopps.
+- **Live-Navigation**
+  - Routenalternativen vergleichen und auswählen
+  - Abbiegehinweise mit Sprachansagen
+  - Automatische Neuberechnung beim Verlassen der Route
+  - Hinweis auf schnellere Routen
+  - Abgleich mit dem Zeitplan („Im Plan“ / „+12 min ggü. Plan“)
+  - Weiterfahrt von Stopp zu Stopp
+- **Apple Maps** – Nächsten Stopp alternativ in Apple Maps öffnen.
+- **Privat** – Alle Daten bleiben lokal auf dem Gerät. Kein Konto, kein Tracking, kein eigener Server.
+
+## Voraussetzungen
+
+- Xcode mit iOS-27-SDK
+- Deployment Target: iOS 17.0
+- iPhone und iPad
+
+Keine externen Abhängigkeiten – nur Apple-Frameworks (SwiftUI, SwiftData, MapKit, CoreLocation, AVFoundation).
+
+## Projektstruktur
+
+```
+Pitstop/
+├── MyApp.swift                  App-Einstieg, SwiftData-Container
+├── Models/                      SwiftData-Modelle
+│   ├── Trip.swift               Trip mit geordneten Stopps
+│   ├── Stop.swift               Stopp mit Koordinate und Aufenthalt
+│   ├── FavoritePlace.swift      Gemerkte Orte
+│   └── PlanningMode.swift       Vorwärts-/Rückwärtsplanung
+├── Services/                    Logik, unabhängig von SwiftUI
+│   ├── ScheduleCalculator.swift Zeitplan-Berechnung (vorwärts/rückwärts)
+│   ├── TravelTimeProvider.swift Protokoll für Fahrzeit-Abfragen
+│   ├── MapKitTravelTimeProvider.swift  MKDirections mit Cache und Drosselschutz
+│   ├── RouteProvider.swift      Routen inkl. Alternativen für die Navigation
+│   ├── RouteTracker.swift       GPS-Position → Fortschritt, Manöver, Off-Route
+│   ├── LocationService.swift    CoreLocation-Wrapper
+│   ├── VoiceGuidance.swift      Sprachansagen (AVSpeechSynthesizer)
+│   ├── NavigationService.swift  Übergabe an Apple Maps
+│   └── RoutingError.swift       Fehler mit lesbaren Meldungen
+├── ViewModels/
+│   ├── TripPlannerViewModel.swift      Zeitplan inkl. Lade-/Fehlerzustand
+│   ├── LiveNavigationViewModel.swift   Ablauf der Live-Navigation
+│   └── LocationSearchViewModel.swift   Ortssuche (MKLocalSearch)
+└── Views/                       SwiftUI-Views
+
+PitstopTests/                    Unit-Tests (Swift Testing)
+```
+
+### Architektur
+
+- **SwiftData** speichert Trips, Stopps und Favoriten. Für Berechnungen wird ein `Trip` in einen unveränderlichen `PlanRequest` übersetzt, sodass die Logik unabhängig von SwiftData bleibt.
+- **Protokolle statt MapKit-Typen**: `TravelTimeProvider` und `RouteProvider` kapseln MapKit, eigene `Sendable`-Typen (`Coordinate`, `RouteOption`, …) halten die Logik testbar. In Tests kommen Mocks zum Einsatz.
+- **Drosselung**: Apple begrenzt `MKDirections`-Anfragen. `MapKitTravelTimeProvider` cacht Ergebnisse pro Etappe und 15-Minuten-Fenster, hält einen Mindestabstand zwischen Anfragen ein und wiederholt bei Drosselung einmal.
+- **Concurrency**: Standard-Isolation `MainActor`; reine Logik ist `nonisolated`, der MapKit-Provider ist ein `actor`.
+
+## Bauen und Starten
+
+1. `Pitstop.xcodeproj` in Xcode öffnen.
+2. Unter *Signing & Capabilities* das eigene Team auswählen.
+3. Ziel (Simulator oder iPhone) wählen und mit **⌘R** starten.
+
+Für die Live-Navigation im Simulator einen Standort setzen: *Features → Location* oder per Terminal:
+
+```sh
+xcrun simctl location booted set 48.13743,11.57549
+```
+
+## Tests
+
+Die Tests nutzen das Swift-Testing-Framework und laufen ohne Netzwerk über Mock-Provider.
+
+- In Xcode: **⌘U**
+- Im Terminal:
+
+```sh
+xcodebuild test -project Pitstop.xcodeproj -scheme Pitstop -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
+```
+
+Abgedeckt sind u. a. die Zeitplan-Berechnung (vorwärts, rückwärts, Puffer, Aufenthalte) sowie Routen-Tracking, Neuberechnung und Ankunft in der Live-Navigation.
+
+## Berechtigungen
+
+| Berechtigung | Zweck |
+|---|---|
+| Standort (beim Verwenden) | Startpunkt vorschlagen, Live-Navigation |
+| Hintergrundmodus `location` | Navigation läuft bei gesperrtem Bildschirm weiter |
+| Hintergrundmodus `audio` | Sprachansagen im Hintergrund |
+
+## Datenschutz
+
+Pitstop erhebt keine personenbezogenen Daten. Trips werden ausschließlich lokal gespeichert. Für Ortssuche, Routen und Karten werden Suchbegriffe und Koordinaten an Apples Kartendienst (MapKit) übermittelt.
+
+## Lizenz
+
+© 2026 Lars Junker. Alle Rechte vorbehalten.
