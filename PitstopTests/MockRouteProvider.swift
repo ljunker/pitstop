@@ -8,6 +8,7 @@ final class MockRouteProvider: RouteProvider, @unchecked Sendable {
         var origin: Coordinate
         var destination: Coordinate
         var departure: Date
+        var preferences = RoutePreferences()
     }
 
     private let lock = NSLock()
@@ -27,9 +28,9 @@ final class MockRouteProvider: RouteProvider, @unchecked Sendable {
         lock.withLock { self.handler = handler }
     }
 
-    func routes(from origin: Coordinate, to destination: Coordinate, departure: Date) async throws -> [RouteOption] {
+    func routes(from origin: Coordinate, to destination: Coordinate, departure: Date, preferences: RoutePreferences) async throws -> [RouteOption] {
         let handler = lock.withLock {
-            recordedCalls.append(Call(origin: origin, destination: destination, departure: departure))
+            recordedCalls.append(Call(origin: origin, destination: destination, departure: departure, preferences: preferences))
             return self.handler
         }
         return try handler(origin, destination, departure)

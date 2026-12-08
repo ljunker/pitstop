@@ -6,9 +6,11 @@ struct TripDetailView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Query private var favorites: [FavoritePlace]
-    @State private var isSearching = false
+    @State private var search: StopSearch?
+    /// Stopp, der gerade als Favorit benannt wird.
+    @State private var newFavorite: Stop?
+    @State private var renamingFavorite: FavoritePlace?
     @State private var planner = TripPlannerViewModel()
-    @State private var liveNavigation: LiveNavigationLaunch?
 
     var body: some View {
         List {
@@ -40,14 +42,27 @@ struct TripDetailView: View {
                 let stops = trip.sortedStops
                 ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
                     let favorite = favorites.favorite(for: stop)
-                    StopRowView(stop: stop, role: StopRole(index: index, count: stops.count), isFavorite: favorite != nil)
-                        .swipeActions(edge: .leading) {
-                            favoriteButton(for: stop, favorite: favorite)
-                                .tint(.yellow)
+                    StopRowView(
+                        stop: stop,
+                        role: StopRole(index: index, count: stops.count),
+                        isFavorite: favorite != nil,
+                        onSelect: { search = .replace(stop) }
+                    )
+                    .swipeActions(edge: .leading) {
+                        favoriteButton(for: stop, favorite: favorite)
+                            .tint(.yellow)
+                    }
+                    .contextMenu {
+                        Button("Ort ändern", systemImage: "magnifyingglass") {
+                            search = .replace(stop)
                         }
-                        .contextMenu {
-                            favoriteButton(for: stop, favorite: favorite)
+                        favoriteButton(for: stop, favorite: favorite)
+                        if let favorite {
+                            Button("Favorit umbenennen", systemImage: "pencil") {
+                                renamingFavorite = favorite
+                            }
                         }
+                    }
                 }
                 .onMove { source, destination in
                     trip.moveStops(fromOffsets: source, toOffset: destination)
@@ -57,7 +72,7 @@ struct TripDetailView: View {
                 }
 
                 Button("Stopp hinzufügen", systemImage: "plus.circle.fill") {
-                    isSearching = true
+                    search = .add
                 }
             } header: {
                 Text("Stopps")
@@ -78,19 +93,36 @@ struct TripDetailView: View {
                 planner.calculate(trip.planRequest)
             }
         }
-        .sheet(isPresented: $isSearching) {
-            LocationSearchView { place in
-                trip.addStop(Stop(
-                    name: place.name,
-                    subtitle: place.subtitle,
-                    latitude: place.coordinate.latitude,
-                    longitude: place.coordinate.longitude
-                ))
+        .sheet(item: $search) { search in
+            LocationSearchView(title: search.title) { place in
+                switch search {
+                case .add:
+                    addStop(place)
+                case let .replace(stop):
+                    stop.replace(with: place)
+                }
             }
         }
-        .fullScreenCover(item: $liveNavigation) { launch in
-            LiveNavigationView(request: launch.request, schedule: launch.schedule, startIndex: launch.startIndex)
+        .nameAlert("Favorit benennen", for: $newFavorite, initialName: \.name) { stop, name in
+            let favorite = FavoritePlace(stop: stop)
+            favorite.name = name
+            modelContext.insert(favorite)
         }
+        .nameAlert("Favorit umbenennen", for: $renamingFavorite, initialName: \.name) { favorite, name in
+            favorite.name = name
+        }
+    }
+
+    private func addStop(_ place: SearchedPlace) {
+        // Ab zwei Stopps landet der neue Stopp vor dem Ziel und wird damit Zwischenstopp.
+        let stay = trip.stops.count >= 2 ? TimeInterval(AppSettings.shared.defaultStayMinutes * 60) : 0
+        trip.addStop(Stop(
+            name: place.name,
+            subtitle: place.subtitle,
+            latitude: place.coordinate.latitude,
+            longitude: place.coordinate.longitude,
+            stayDuration: stay
+        ))
     }
 
     private func favoriteButton(for stop: Stop, favorite: FavoritePlace?) -> some View {
@@ -98,7 +130,7 @@ struct TripDetailView: View {
             if let favorite {
                 modelContext.delete(favorite)
             } else {
-                modelContext.insert(FavoritePlace(stop: stop))
+                newFavorite = stop
             }
         } label: {
             if favorite != nil {
@@ -168,7 +200,7 @@ struct TripDetailView: View {
             let next = request.waypoints[nextIndex]
             Section {
                 Button {
-                    liveNavigation = LiveNavigationLaunch(request: request, schedule: currentSchedule(for: request), startIndex: nextIndex)
+                    NavigationSession.shared.start(request: request, schedule: currentSchedule(for: request), startIndex: nextIndex)
                 } label: {
                     Label {
                         VStack(alignment: .leading) {
@@ -220,10 +252,23 @@ struct TripDetailView: View {
     }
 }
 
-/// Momentaufnahme der Eingaben beim Start der Live-Navigation.
-private struct LiveNavigationLaunch: Identifiable {
-    let id = UUID()
-    let request: PlanRequest
-    let schedule: TripSchedule?
-    let startIndex: Int
+/// Wofür die Ortssuche geöffnet wurde.
+private enum StopSearch: Identifiable {
+    case add
+    /// Ort eines bestehenden Stopps ersetzen; Reihenfolge und Aufenthalt bleiben.
+    case replace(Stop)
+
+    var id: String {
+        switch self {
+        case .add: "add"
+        case let .replace(stop): "replace-\(ObjectIdentifier(stop))"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .add: "Stopp hinzufügen"
+        case .replace: "Stopp ersetzen"
+        }
+    }
 }

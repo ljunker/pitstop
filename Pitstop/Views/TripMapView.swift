@@ -21,7 +21,7 @@ struct TripMapView: View {
                     .tint(role.tint)
             }
         }
-        .mapStyle(.standard(showsTraffic: true))
+        .mapStyle(.standard(elevation: AppSettings.shared.showsRealisticElevation ? .realistic : .flat, showsTraffic: AppSettings.shared.showsTraffic))
         .mapControls {
             MapCompass()
             MapScaleView()

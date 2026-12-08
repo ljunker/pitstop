@@ -7,7 +7,7 @@ protocol SpeechAnnouncing: AnyObject {
 }
 
 /// Sprachansagen per `AVSpeechSynthesizer`. Andere Audioquellen (Musik, Podcasts) werden
-/// während einer Ansage leiser gestellt und danach wieder freigegeben.
+/// während einer Ansage je nach `mixMode` leiser gestellt oder pausiert und danach wieder freigegeben.
 @Observable
 final class VoiceGuidance: NSObject, SpeechAnnouncing, AVSpeechSynthesizerDelegate {
     var isMuted = false {
@@ -15,6 +15,8 @@ final class VoiceGuidance: NSObject, SpeechAnnouncing, AVSpeechSynthesizerDelega
             if isMuted { synthesizer.stopSpeaking(at: .immediate) }
         }
     }
+
+    @ObservationIgnored var mixMode: AudioMixMode = .duck
 
     @ObservationIgnored private let synthesizer = AVSpeechSynthesizer()
     // MapKit liefert die Anweisungen in der Gerätesprache, also auch in ihr vorlesen.
@@ -27,18 +29,60 @@ final class VoiceGuidance: NSObject, SpeechAnnouncing, AVSpeechSynthesizerDelega
 
     func announce(_ text: String) {
         guard !isMuted, !text.isEmpty else { return }
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
-        try? session.setActive(true)
-
+        // Ohne Misch-Optionen pausiert iOS andere Wiedergabe und setzt sie nach der Freigabe fort.
+        let options: AVAudioSession.CategoryOptions = switch mixMode {
+        case .duck: [.duckOthers, .interruptSpokenAudioAndMixWithOthers]
+        case .interrupt: []
+        }
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
-        synthesizer.speak(utterance)
+
+        // Die Session-Aufrufe können blockieren und laufen deshalb abseits des Main Threads.
+        // Die Kette hält Aktivieren, Sprechen und Freigeben in der Reihenfolge ihres Auftretens.
+        enqueueSessionWork { [weak self] in
+            await Self.activateSession(options: options)
+            guard let self, !self.isMuted else { return }
+            self.synthesizer.speak(utterance)
+        }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        Task { @MainActor [weak self] in
+            self?.deactivateSessionIfIdle()
+        }
+    }
+
+    // MARK: - Audio-Session
+
+    @ObservationIgnored private var sessionWork: Task<Void, Never>?
+
+    private func enqueueSessionWork(_ work: @escaping @MainActor () async -> Void) {
+        let previous = sessionWork
+        sessionWork = Task {
+            await previous?.value
+            await work()
+        }
+    }
+
+    private func deactivateSessionIfIdle() {
         // Erst freigeben, wenn keine weitere Ansage mehr in der Warteschlange steht.
         guard !synthesizer.isSpeaking else { return }
+        enqueueSessionWork { [weak self] in
+            // Eine zwischenzeitlich gestartete Ansage braucht die Session noch.
+            guard let self, !self.synthesizer.isSpeaking else { return }
+            await Self.deactivateSession()
+        }
+    }
+
+    @concurrent
+    nonisolated private static func activateSession(options: AVAudioSession.CategoryOptions) async {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .voicePrompt, options: options)
+        try? session.setActive(true)
+    }
+
+    @concurrent
+    nonisolated private static func deactivateSession() async {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }

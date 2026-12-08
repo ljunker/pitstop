@@ -459,3 +459,67 @@ struct LiveNavigationViewModelTests {
         #expect(isClose(navigation.delay, -10 * 60, within: 1))
     }
 }
+
+// MARK: - Einstellungen in der Live-Navigation
+
+extension LiveNavigationViewModelTests {
+    /// Stau auf der direkten Route (30 min), der Umweg spart 15 min.
+    private static func congestDirectRoute(_ provider: MockRouteProvider) {
+        provider.respond { start, end, _ in
+            [
+                route(from: start, to: end, minutes: 30, name: "Direkt"),
+                route(from: start, to: end, minutes: 15, name: "Umweg", via: point(2500, east: 1500)),
+            ]
+        }
+    }
+
+    @Test("Automatisch übernommene Route ersetzt die aktive ohne Angebot")
+    func acceptsFasterRouteAutomatically() async {
+        let clock = TestClock(time(8))
+        let provider = Self.directAndDetour(directMinutes: 20, detourMinutes: 25)
+        let recorder = AnnouncementRecorder()
+        let navigation = makeNavigation(provider: provider, clock: clock)
+        navigation.acceptsFasterRoutesAutomatically = true
+        navigation.announcer = recorder
+        await navigation.handle(fix(origin))
+        await navigation.startGuidance()
+
+        Self.congestDirectRoute(provider)
+        clock.advance(by: 121)
+        await navigation.handle(fix(point(200)))
+
+        #expect(navigation.activeRoute?.name == "Umweg")
+        #expect(navigation.fasterRouteOffer == nil)
+        #expect(recorder.texts.last == "Schnellere Route übernommen, 15 Minuten gespart.")
+    }
+
+    @Test("Ohne Angebote bleibt die gefahrene Route, ihre Fahrzeit wird trotzdem aufgefrischt")
+    func offersNothingWhenDisabled() async {
+        let clock = TestClock(time(8))
+        let provider = Self.directAndDetour(directMinutes: 20, detourMinutes: 25)
+        let navigation = makeNavigation(provider: provider, clock: clock)
+        navigation.offersFasterRoutes = false
+        await navigation.handle(fix(origin))
+        await navigation.startGuidance()
+
+        Self.congestDirectRoute(provider)
+        clock.advance(by: 121)
+        await navigation.handle(fix(point(200)))
+
+        #expect(navigation.activeRoute?.name == "Direkt")
+        #expect(isClose(navigation.activeRoute?.travelTime, 30 * 60))
+        #expect(navigation.fasterRouteOffer == nil)
+    }
+
+    @Test("Routenvorlieben des Trips gehen an jede Routenabfrage")
+    func passesRoutePreferences() async {
+        let clock = TestClock(time(8))
+        let provider = Self.directAndDetour(directMinutes: 20, detourMinutes: 25)
+        var request = twoStopRequest()
+        request.preferences = RoutePreferences(avoidTolls: true, avoidHighways: true)
+        let navigation = makeNavigation(request: request, provider: provider, clock: clock)
+        await navigation.handle(fix(origin))
+
+        #expect(provider.calls.map(\.preferences) == [RoutePreferences(avoidTolls: true, avoidHighways: true)])
+    }
+}

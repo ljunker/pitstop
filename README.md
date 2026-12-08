@@ -4,7 +4,7 @@ Roadtrip-Planer für iPhone. Plane Routen mit Zwischenstopps und Aufenthalten, b
 
 ## Funktionen
 
-- **Trips planen** – Start, Ziel und beliebig viele Zwischenstopps, jeweils mit Aufenthaltsdauer. Stopps lassen sich umsortieren und als Favoriten merken.
+- **Trips planen** – Start, Ziel und beliebig viele Zwischenstopps, jeweils mit Aufenthaltsdauer. Stopps lassen sich umsortieren, per Tippen durch einen anderen Ort ersetzen und als benannte Favoriten merken.
 - **Zwei Planungsmodi**
   - *Abfahrt um …*: Ab einer Abfahrtszeit vorwärts rechnen.
   - *Ankunft um …*: Von einer Wunsch-Ankunft rückwärts rechnen, optional mit Puffer.
@@ -17,6 +17,8 @@ Roadtrip-Planer für iPhone. Plane Routen mit Zwischenstopps und Aufenthalten, b
   - Hinweis auf schnellere Routen
   - Abgleich mit dem Zeitplan („Im Plan“ / „+12 min ggü. Plan“)
   - Weiterfahrt von Stopp zu Stopp
+- **CarPlay** – Trip und nächsten Stopp im Auto wählen, Routenvorschau, Abbiegehinweise, Neuberechnung, schnellere Routen und Weiterfahrt. iPhone und CarPlay zeigen dieselbe Fahrt.
+- **Einstellungen** – Maut und Autobahnen meiden, Sprachansagen, Umgang mit schnelleren Routen, Vorgaben für neue Trips, Kartendarstellung, Favoriten verwalten, Standortzugriff und Build-Infos.
 - **Apple Maps** – Nächsten Stopp alternativ in Apple Maps öffnen.
 - **Privat** – Alle Daten bleiben lokal auf dem Gerät. Kein Konto, kein Tracking, kein eigener Server.
 
@@ -47,12 +49,16 @@ Pitstop/
 │   ├── LocationService.swift    CoreLocation-Wrapper
 │   ├── VoiceGuidance.swift      Sprachansagen (AVSpeechSynthesizer)
 │   ├── NavigationService.swift  Übergabe an Apple Maps
+│   ├── NavigationSession.swift  Laufende Fahrt, geteilt von iPhone und CarPlay
+│   ├── AppSettings.swift        Einstellungen (UserDefaults)
 │   └── RoutingError.swift       Fehler mit lesbaren Meldungen
+├── CarPlay/                     CarPlay-Szene (Kartenvorlage, Führung, Karte)
 ├── ViewModels/
 │   ├── TripPlannerViewModel.swift      Zeitplan inkl. Lade-/Fehlerzustand
 │   ├── LiveNavigationViewModel.swift   Ablauf der Live-Navigation
 │   └── LocationSearchViewModel.swift   Ortssuche (MKLocalSearch)
 └── Views/                       SwiftUI-Views
+    └── Settings/                Einstellungen mit Unterseiten
 
 PitstopTests/                    Unit-Tests (Swift Testing)
 ```
@@ -75,6 +81,10 @@ Für die Live-Navigation im Simulator einen Standort setzen: *Features → Locat
 ```sh
 xcrun simctl location booted set 48.13743,11.57549
 ```
+
+### CarPlay
+
+Für CarPlay braucht die App das Entitlement `com.apple.developer.carplay-maps`. Im Simulator genügt die Entitlements-Datei (*I/O → External Displays → CarPlay*). Auf echten Geräten muss Apple das Entitlement erst für das Team freischalten, sonst schlägt die Signierung fehl.
 
 ## Tests
 

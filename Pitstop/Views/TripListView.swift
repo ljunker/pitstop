@@ -5,6 +5,7 @@ struct TripListView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Trip.createdAt, order: .reverse) private var trips: [Trip]
     @State private var path: [Trip] = []
+    @State private var isShowingSettings = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -33,15 +34,24 @@ struct TripListView: View {
                 TripDetailView(trip: trip)
             }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Einstellungen", systemImage: "gearshape") {
+                        isShowingSettings = true
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Neuer Trip", systemImage: "plus", action: addTrip)
                 }
+            }
+            .sheet(isPresented: $isShowingSettings) {
+                SettingsView()
             }
         }
     }
 
     private func addTrip() {
-        let trip = Trip(name: "Neuer Trip")
+        let settings = AppSettings.shared
+        let trip = Trip(name: "Neuer Trip", planningMode: settings.defaultPlanningMode, bufferMinutes: settings.defaultBufferMinutes)
         modelContext.insert(trip)
         path.append(trip)
     }
