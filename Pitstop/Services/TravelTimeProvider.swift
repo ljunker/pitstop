@@ -32,5 +32,5 @@ nonisolated struct LegEstimate: Hashable, Sendable {
 /// Liefert Fahrzeit und Strecke für eine einzelne Etappe.
 /// Produktiv über MapKit, in Tests über einen Mock.
 nonisolated protocol TravelTimeProvider: Sendable {
-    func estimate(from origin: Coordinate, to destination: Coordinate, anchor: TimeAnchor) async throws -> LegEstimate
+    func estimate(from origin: Coordinate, to destination: Coordinate, anchor: TimeAnchor, preferences: RoutePreferences) async throws -> LegEstimate
 }

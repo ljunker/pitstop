@@ -13,6 +13,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let mapViewController = CarPlayMapViewController()
         window.rootViewController = mapViewController
         coordinator = CarPlayNavigationCoordinator(interfaceController: interfaceController, mapViewController: mapViewController)
+        CarPlayConnection.shared.isConnected = true
     }
 
     func templateApplicationScene(
@@ -23,5 +24,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // Die Fahrt selbst läuft auf dem iPhone weiter.
         coordinator?.disconnect()
         coordinator = nil
+        CarPlayConnection.shared.isConnected = false
     }
 }

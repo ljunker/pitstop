@@ -10,6 +10,7 @@ struct LiveNavigationView: View {
     private var session: NavigationSession { .shared }
     private var location: LocationService { session.location }
     private var voice: VoiceGuidance { session.voice }
+    private var settings: AppSettings { .shared }
 
     var body: some View {
         map
@@ -63,7 +64,7 @@ struct LiveNavigationView: View {
                    coordinate: navigation.targetWaypoint.coordinate.clLocationCoordinate)
                 .tint(navigation.isFinalTarget ? .red : .orange)
         }
-        .mapStyle(.standard(elevation: .realistic, showsTraffic: true))
+        .mapStyle(.standard(elevation: settings.showsRealisticElevation ? .realistic : .flat, showsTraffic: settings.showsTraffic))
         .mapControls {
             MapCompass()
             MapScaleView()

@@ -18,6 +18,7 @@ final class NavigationSession {
     func start(request: PlanRequest, schedule: TripSchedule?, startIndex: Int) {
         end()
         let navigation = LiveNavigationViewModel(request: request, schedule: schedule, startIndex: startIndex)
+        apply(AppSettings.shared, to: navigation)
         navigation.announcer = voice
         self.navigation = navigation
         location.onFix = { fix in
@@ -28,6 +29,17 @@ final class NavigationSession {
         if let fix = location.latestFix {
             Task { await navigation.handle(fix) }
         }
+    }
+
+    /// Überträgt die Einstellungen beim Start; Änderungen während der Fahrt gelten ab der nächsten.
+    private func apply(_ settings: AppSettings, to navigation: LiveNavigationViewModel) {
+        navigation.offersFasterRoutes = settings.fasterRoutePolicy != .off
+        navigation.acceptsFasterRoutesAutomatically = settings.fasterRoutePolicy == .automatic
+        navigation.minimumTimeSaving = settings.fasterRoutePolicy.minimumSaving
+        navigation.refreshInterval = settings.refreshInterval
+        navigation.rerouteSpacing = settings.rerouteSpacing
+        voice.isMuted = !settings.voiceEnabled
+        voice.mixMode = settings.audioMixMode
     }
 
     func end() {

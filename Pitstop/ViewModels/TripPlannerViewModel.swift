@@ -58,7 +58,9 @@ extension Trip {
             },
             mode: planningMode,
             referenceDate: referenceDate,
-            buffer: planningMode == .arrival ? TimeInterval(bufferMinutes * 60) : 0
+            buffer: planningMode == .arrival ? TimeInterval(bufferMinutes * 60) : 0,
+            // Teil der Eingaben, damit geänderte Vorlieben den Zeitplan als veraltet markieren.
+            preferences: AppSettings.shared.routePreferences
         )
     }
 }

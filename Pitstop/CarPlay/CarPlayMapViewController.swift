@@ -11,6 +11,8 @@ final class CarPlayMapViewController: UIViewController, MKMapViewDelegate {
 
     private let mapView = MKMapView()
     private var destination: MKPointAnnotation?
+    /// Kennung der angezeigten Routen, damit die Karte nur bei echten Änderungen neu zeichnet.
+    private var routesKey: [String]?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -18,7 +20,6 @@ final class CarPlayMapViewController: UIViewController, MKMapViewDelegate {
         mapView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         mapView.delegate = self
         mapView.showsUserLocation = true
-        mapView.showsTraffic = true
         mapView.showsCompass = false
         view.addSubview(mapView)
         followUser()
@@ -35,7 +36,45 @@ final class CarPlayMapViewController: UIViewController, MKMapViewDelegate {
         mapView.setCamera(camera, animated: true)
     }
 
-    func show(routes: [Route], destination waypoint: Waypoint?) {
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        applySettings()
+    }
+
+    /// Zeigt die Routen der laufenden Navigation; ohne Navigation nur die eigene Position.
+    func update(for navigation: LiveNavigationViewModel?) {
+        guard let navigation else {
+            guard routesKey != [] else { return }
+            routesKey = []
+            show(routes: [], destination: nil)
+            followUser()
+            return
+        }
+        var routes: [Route] = []
+        var key: [String] = []
+        switch navigation.phase {
+        case .choosingRoute:
+            for option in navigation.routeOptions {
+                let isPrimary = option.id == navigation.selectedRouteID
+                routes.append(Route(path: option.path, isPrimary: isPrimary))
+                key.append("\(option.id)-\(isPrimary)")
+            }
+        case .guiding:
+            if let route = navigation.activeRoute {
+                routes = [Route(path: route.path, isPrimary: true)]
+                key = ["\(route.id)-true"]
+            }
+        default:
+            break
+        }
+        key.append("target-\(navigation.targetIndex)")
+        guard key != routesKey else { return }
+        routesKey = key
+        show(routes: routes, destination: navigation.targetWaypoint)
+    }
+
+    private func show(routes: [Route], destination waypoint: Waypoint?) {
+        applySettings()
         mapView.removeOverlays(mapView.overlays)
         // Nicht gewählte Routen zuerst, damit die gewählte obenauf liegt.
         for route in routes.sorted(by: { !$0.isPrimary && $1.isPrimary }) where route.path.count >= 2 {
@@ -52,6 +91,14 @@ final class CarPlayMapViewController: UIViewController, MKMapViewDelegate {
             return annotation
         }
         if let destination { mapView.addAnnotation(destination) }
+    }
+
+    private func applySettings() {
+        let settings = AppSettings.shared
+        mapView.showsTraffic = settings.showsTraffic
+        mapView.preferredConfiguration = MKStandardMapConfiguration(
+            elevationStyle: settings.showsRealisticElevation ? .realistic : .flat
+        )
     }
 
     /// Zeigt alle Routenlinien vollständig, z. B. während der Routenwahl.

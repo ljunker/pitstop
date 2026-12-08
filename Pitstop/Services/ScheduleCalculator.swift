@@ -17,6 +17,7 @@ nonisolated struct PlanRequest: Hashable, Sendable {
     var referenceDate: Date
     /// Puffer vor der Wunsch-Ankunft (nur Rückwärtsplanung).
     var buffer: TimeInterval = 0
+    var preferences = RoutePreferences()
 }
 
 nonisolated struct ScheduleEntry: Identifiable, Hashable, Sendable {
@@ -93,15 +94,15 @@ nonisolated struct ScheduleCalculator: Sendable {
         guard request.waypoints.count >= 2 else { throw RoutingError.notEnoughStops }
         switch request.mode {
         case .departure:
-            return try await forward(request.waypoints, departure: request.referenceDate)
+            return try await forward(request.waypoints, departure: request.referenceDate, preferences: request.preferences)
         case .arrival:
-            return try await backward(request.waypoints, arrival: request.referenceDate, buffer: request.buffer)
+            return try await backward(request.waypoints, arrival: request.referenceDate, buffer: request.buffer, preferences: request.preferences)
         }
     }
 
     /// Vorwärtsplanung: Jede Etappe wird mit ihrer tatsächlichen Abfahrtszeit angefragt.
     /// Lässt sich später für den Unterwegs-Modus mit den verbleibenden Stopps wiederverwenden.
-    func forward(_ waypoints: [Waypoint], departure: Date) async throws -> TripSchedule {
+    func forward(_ waypoints: [Waypoint], departure: Date, preferences: RoutePreferences = RoutePreferences()) async throws -> TripSchedule {
         guard waypoints.count >= 2 else { throw RoutingError.notEnoughStops }
         let lastIndex = waypoints.count - 1
         var entries = [ScheduleEntry(index: 0, waypoint: waypoints[0], arrival: nil, departure: departure)]
@@ -109,7 +110,7 @@ nonisolated struct ScheduleCalculator: Sendable {
         var clock = departure
 
         for index in 0..<lastIndex {
-            let estimate = try await estimateLeg(from: waypoints[index], to: waypoints[index + 1], anchor: .departure(clock))
+            let estimate = try await estimateLeg(from: waypoints[index], to: waypoints[index + 1], anchor: .departure(clock), preferences: preferences)
             let arrival = clock.addingTimeInterval(estimate.travelTime)
             legs.append(ScheduleLeg(
                 fromIndex: index, departure: clock, arrival: arrival,
@@ -126,28 +127,28 @@ nonisolated struct ScheduleCalculator: Sendable {
     /// Rückwärtsplanung: Von der letzten Etappe nach vorne mit `arrival`-Anker rechnen,
     /// dann mit der gefundenen Startzeit vorwärts gegenprüfen und bei Abweichung nachjustieren.
     /// Das Ergebnis ist immer eine Vorwärtsrechnung, also realistisch fahrbar.
-    func backward(_ waypoints: [Waypoint], arrival: Date, buffer: TimeInterval = 0) async throws -> TripSchedule {
+    func backward(_ waypoints: [Waypoint], arrival: Date, buffer: TimeInterval = 0, preferences: RoutePreferences = RoutePreferences()) async throws -> TripSchedule {
         guard waypoints.count >= 2 else { throw RoutingError.notEnoughStops }
         let target = arrival.addingTimeInterval(-buffer)
 
         // 1. Rückwärts: Ankunft an Stopp i+1 ist bekannt, gesucht ist die Abfahrt an Stopp i.
         var clock = target
         for index in stride(from: waypoints.count - 2, through: 0, by: -1) {
-            let estimate = try await estimateLeg(from: waypoints[index], to: waypoints[index + 1], anchor: .arrival(clock))
+            let estimate = try await estimateLeg(from: waypoints[index], to: waypoints[index + 1], anchor: .arrival(clock), preferences: preferences)
             let departure = clock.addingTimeInterval(-estimate.travelTime)
             clock = index == 0 ? departure : departure.addingTimeInterval(-waypoints[index].stayDuration)
         }
 
         // 2. Vorwärts gegenprüfen und Startzeit um die Abweichung verschieben.
         var start = clock
-        var latest = try await forward(waypoints, departure: start)
+        var latest = try await forward(waypoints, departure: start, preferences: preferences)
         var latestDeviation = deviation(of: latest, from: target)
         var result = latest
         var resultDeviation = latestDeviation
 
         for _ in 0..<maxAdjustments where abs(latestDeviation) > tolerance {
             start = start.addingTimeInterval(-latestDeviation)
-            latest = try await forward(waypoints, departure: start)
+            latest = try await forward(waypoints, departure: start, preferences: preferences)
             latestDeviation = deviation(of: latest, from: target)
             if isBetter(latestDeviation, than: resultDeviation) {
                 result = latest
@@ -161,9 +162,9 @@ nonisolated struct ScheduleCalculator: Sendable {
     }
 
     /// Fragt eine Etappe an und ergänzt die Fehlermeldung um die Stoppnamen.
-    private func estimateLeg(from origin: Waypoint, to destination: Waypoint, anchor: TimeAnchor) async throws -> LegEstimate {
+    private func estimateLeg(from origin: Waypoint, to destination: Waypoint, anchor: TimeAnchor, preferences: RoutePreferences) async throws -> LegEstimate {
         do {
-            return try await provider.estimate(from: origin.coordinate, to: destination.coordinate, anchor: anchor)
+            return try await provider.estimate(from: origin.coordinate, to: destination.coordinate, anchor: anchor, preferences: preferences)
         } catch RoutingError.routeNotFound {
             throw RoutingError.noRoute(from: origin.name, to: destination.name)
         }

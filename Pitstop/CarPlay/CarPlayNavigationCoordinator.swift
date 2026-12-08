@@ -26,7 +26,6 @@ final class CarPlayNavigationCoordinator: NSObject, CPMapTemplateDelegate {
     private var isPaused = false
     /// Kennung der angezeigten Meldung, damit dieselbe Meldung nicht erneut erscheint.
     private var alertKey: String?
-    private var mapKey: [String]?
     private var barButtonsKey: String?
 
     init(interfaceController: CPInterfaceController, mapViewController: CarPlayMapViewController) {
@@ -68,7 +67,7 @@ final class CarPlayNavigationCoordinator: NSObject, CPMapTemplateDelegate {
             return
         }
         updateBarButtons(isActive: true)
-        updateMap(for: navigation)
+        mapViewController.update(for: navigation)
 
         switch navigation.phase {
         case .locating, .loadingRoutes:
@@ -124,11 +123,7 @@ final class CarPlayNavigationCoordinator: NSObject, CPMapTemplateDelegate {
         cancelNavigationSession()
         dismissAlert()
         updateBarButtons(isActive: false)
-        if mapKey != [] {
-            mapKey = []
-            mapViewController.show(routes: [], destination: nil)
-            mapViewController.followUser()
-        }
+        mapViewController.update(for: nil)
     }
 
     // MARK: - Routenwahl
@@ -279,27 +274,6 @@ final class CarPlayNavigationCoordinator: NSObject, CPMapTemplateDelegate {
         shownManeuverIndex = nil
         maneuvers = []
         isPaused = false
-    }
-
-    // MARK: - Karte
-
-    private func updateMap(for navigation: LiveNavigationViewModel) {
-        var routes: [(RouteOption, Bool)] = []
-        switch navigation.phase {
-        case .choosingRoute:
-            routes = navigation.routeOptions.map { ($0, $0.id == navigation.selectedRouteID) }
-        case .guiding:
-            if let route = navigation.activeRoute { routes = [(route, true)] }
-        default:
-            break
-        }
-        let key = routes.map { "\($0.0.id)-\($0.1)" } + ["target-\(navigation.targetIndex)"]
-        guard key != mapKey else { return }
-        mapKey = key
-        mapViewController.show(
-            routes: routes.map { CarPlayMapViewController.Route(path: $0.0.path, isPrimary: $0.1) },
-            destination: navigation.targetWaypoint
-        )
     }
 
     // MARK: - Meldungen

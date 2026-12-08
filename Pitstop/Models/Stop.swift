@@ -22,6 +22,14 @@ final class Stop {
         self.stayDuration = stayDuration
     }
 
+    /// Übernimmt einen anderen Ort; Reihenfolge und Aufenthalt bleiben erhalten.
+    func replace(with place: SearchedPlace) {
+        name = place.name
+        subtitle = place.subtitle
+        latitude = place.coordinate.latitude
+        longitude = place.coordinate.longitude
+    }
+
     var coordinate: CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
     }

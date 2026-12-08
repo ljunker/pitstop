@@ -16,6 +16,7 @@ actor MapKitTravelTimeProvider: TravelTimeProvider {
         var destination: Coordinate
         var kind: Kind
         var timeSlot: Int
+        var preferences: RoutePreferences
     }
 
     private let slotLength: TimeInterval = 15 * 60
@@ -25,27 +26,36 @@ actor MapKitTravelTimeProvider: TravelTimeProvider {
     private var cache: [CacheKey: LegEstimate] = [:]
     private var lastRequestStart: ContinuousClock.Instant?
 
-    func estimate(from origin: Coordinate, to destination: Coordinate, anchor: TimeAnchor) async throws -> LegEstimate {
-        let key = cacheKey(origin, destination, anchor)
+    func estimate(from origin: Coordinate, to destination: Coordinate, anchor: TimeAnchor, preferences: RoutePreferences) async throws -> LegEstimate {
+        let key = cacheKey(origin, destination, anchor, preferences)
         if let cached = cache[key] {
             return cached
         }
 
-        let estimate = try await requestWithRetry(from: origin, to: destination, anchor: anchor)
+        let estimate = try await requestWithRetry(from: origin, to: destination, anchor: anchor, preferences: preferences)
         cache[key] = estimate
         // Eine Ankunfts-Abfrage liefert implizit auch die passende Abfahrtszeit. So trifft die
         // Vorwärts-Gegenprüfung der Rückwärtsplanung meist den Cache statt erneut MapKit.
         if case let .arrival(date) = anchor {
             let departure = date.addingTimeInterval(-estimate.travelTime)
-            cache[cacheKey(origin, destination, .departure(departure))] = estimate
+            cache[cacheKey(origin, destination, .departure(departure), preferences)] = estimate
         }
         return estimate
     }
 
+    /// Verwirft alle gecachten Fahrzeiten, z. B. zum Testen geänderter Verkehrslagen.
+    /// - Returns: Anzahl der verworfenen Einträge.
+    @discardableResult
+    func clearCache() -> Int {
+        let count = cache.count
+        cache.removeAll()
+        return count
+    }
+
     // MARK: - Anfragen
 
-    private func requestWithRetry(from origin: Coordinate, to destination: Coordinate, anchor: TimeAnchor) async throws -> LegEstimate {
-        let routes = try await routesWithRetry(from: origin, to: destination, anchor: anchor, alternatives: false)
+    private func requestWithRetry(from origin: Coordinate, to destination: Coordinate, anchor: TimeAnchor, preferences: RoutePreferences) async throws -> LegEstimate {
+        let routes = try await routesWithRetry(from: origin, to: destination, anchor: anchor, preferences: preferences, alternatives: false)
         guard let route = routes.first else {
             throw RoutingError.routeNotFound
         }
@@ -56,16 +66,16 @@ actor MapKitTravelTimeProvider: TravelTimeProvider {
         )
     }
 
-    private func routesWithRetry(from origin: Coordinate, to destination: Coordinate, anchor: TimeAnchor, alternatives: Bool) async throws -> [MKRoute] {
+    private func routesWithRetry(from origin: Coordinate, to destination: Coordinate, anchor: TimeAnchor, preferences: RoutePreferences, alternatives: Bool) async throws -> [MKRoute] {
         do {
-            return try await request(from: origin, to: destination, anchor: anchor, alternatives: alternatives)
+            return try await request(from: origin, to: destination, anchor: anchor, preferences: preferences, alternatives: alternatives)
         } catch RoutingError.throttled {
             try await Task.sleep(for: throttleRetryDelay)
-            return try await request(from: origin, to: destination, anchor: anchor, alternatives: alternatives)
+            return try await request(from: origin, to: destination, anchor: anchor, preferences: preferences, alternatives: alternatives)
         }
     }
 
-    private func request(from origin: Coordinate, to destination: Coordinate, anchor: TimeAnchor, alternatives: Bool) async throws -> [MKRoute] {
+    private func request(from origin: Coordinate, to destination: Coordinate, anchor: TimeAnchor, preferences: RoutePreferences, alternatives: Bool) async throws -> [MKRoute] {
         try Task.checkCancellation()
         await keepMinimumSpacing()
 
@@ -74,6 +84,8 @@ actor MapKitTravelTimeProvider: TravelTimeProvider {
         request.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination.clLocationCoordinate))
         request.transportType = .automobile
         request.requestsAlternateRoutes = alternatives
+        request.tollPreference = preferences.avoidTolls ? .avoid : .any
+        request.highwayPreference = preferences.avoidHighways ? .avoid : .any
         switch anchor {
         case let .departure(date): request.departureDate = date
         case let .arrival(date): request.arrivalDate = date
@@ -104,13 +116,13 @@ actor MapKitTravelTimeProvider: TravelTimeProvider {
 
     // MARK: - Hilfsfunktionen
 
-    private func cacheKey(_ origin: Coordinate, _ destination: Coordinate, _ anchor: TimeAnchor) -> CacheKey {
+    private func cacheKey(_ origin: Coordinate, _ destination: Coordinate, _ anchor: TimeAnchor, _ preferences: RoutePreferences) -> CacheKey {
         let (kind, date): (CacheKey.Kind, Date) = switch anchor {
         case let .departure(date): (.departure, date)
         case let .arrival(date): (.arrival, date)
         }
         let slot = Int((date.timeIntervalSinceReferenceDate / slotLength).rounded())
-        return CacheKey(origin: origin, destination: destination, kind: kind, timeSlot: slot)
+        return CacheKey(origin: origin, destination: destination, kind: kind, timeSlot: slot, preferences: preferences)
     }
 
     private static func routingError(from error: any Error) -> RoutingError {
@@ -142,8 +154,8 @@ actor MapKitTravelTimeProvider: TravelTimeProvider {
 extension MapKitTravelTimeProvider: RouteProvider {
     /// Routen für die Live-Navigation: mit Alternativen und bewusst ohne Cache,
     /// damit die Fahrzeiten den aktuellen Verkehr widerspiegeln.
-    func routes(from origin: Coordinate, to destination: Coordinate, departure: Date) async throws -> [RouteOption] {
-        let routes = try await routesWithRetry(from: origin, to: destination, anchor: .departure(departure), alternatives: true)
+    func routes(from origin: Coordinate, to destination: Coordinate, departure: Date, preferences: RoutePreferences) async throws -> [RouteOption] {
+        let routes = try await routesWithRetry(from: origin, to: destination, anchor: .departure(departure), preferences: preferences, alternatives: true)
         return routes.map { route in
             RouteOption(
                 name: route.name,
