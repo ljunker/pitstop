@@ -10,6 +10,11 @@ Roadtrip-Planer für iPhone. Plane Routen mit Zwischenstopps und Aufenthalten, b
   - *Ankunft um …*: Von einer Wunsch-Ankunft rückwärts rechnen, optional mit Puffer.
 - **Zeitplan** – Ankunft und Abfahrt je Stopp, Fahrzeit, Gesamtdauer und Strecke. Fahrzeiten berücksichtigen den zu erwartenden Verkehr zur jeweiligen Uhrzeit.
 - **Karte** – Gesamte Route mit allen Stopps.
+- **Reihenfolge optimieren** – Zwischenstopps (2–6) in die Reihenfolge mit der kürzesten Gesamtfahrzeit bringen; Start und Ziel bleiben.
+- **Abfahrtserinnerung** – Mitteilung vor der geplanten Abfahrt. Bei „Ankunft um …“ wird die Abfahrt im Hintergrund mit aktuellem Verkehr neu berechnet.
+- **Duplizieren, Rückfahrt, Vorlagen** – Trips kopieren, mit umgedrehten Stopps als Rückfahrt anlegen oder als Vorlage für wiederkehrende Fahrten sichern.
+- **Export und Import** – Alle Trips, Vorlagen und Favoriten als JSON-Datei sichern (z. B. in „Dateien“ oder iCloud Drive) und wieder einlesen; vorhandene Einträge werden dabei übersprungen.
+- **Teilen** – Trip mit Zeitplan und Apple-Maps-Link teilen, unterwegs die voraussichtliche Ankunft verschicken.
 - **Live-Navigation**
   - Routenalternativen vergleichen und auswählen
   - Abbiegehinweise mit Sprachansagen
@@ -50,6 +55,10 @@ Pitstop/
 │   ├── VoiceGuidance.swift      Sprachansagen (AVSpeechSynthesizer)
 │   ├── NavigationService.swift  Übergabe an Apple Maps
 │   ├── NavigationSession.swift  Laufende Fahrt, geteilt von iPhone und CarPlay
+│   ├── DepartureReminder.swift  Abfahrtserinnerung inkl. Hintergrundaktualisierung
+│   ├── RouteOptimizer.swift     Beste Reihenfolge der Zwischenstopps
+│   ├── TripSharing.swift        Texte zum Teilen
+│   ├── TripArchive.swift        Export und Import von Trips und Favoriten als JSON
 │   ├── AppSettings.swift        Einstellungen (UserDefaults)
 │   └── RoutingError.swift       Fehler mit lesbaren Meldungen
 ├── CarPlay/                     CarPlay-Szene (Kartenvorlage, Führung, Karte)
@@ -106,6 +115,8 @@ Abgedeckt sind u. a. die Zeitplan-Berechnung (vorwärts, rückwärts, Puffer, Au
 | Standort (beim Verwenden) | Startpunkt vorschlagen, Live-Navigation |
 | Hintergrundmodus `location` | Navigation läuft bei gesperrtem Bildschirm weiter |
 | Hintergrundmodus `audio` | Sprachansagen im Hintergrund |
+| Hintergrundmodus `fetch` | Abfahrtszeit für Erinnerungen mit aktuellem Verkehr neu berechnen |
+| Mitteilungen | Abfahrtserinnerung (wird beim Einschalten erfragt) |
 
 ## Datenschutz
 

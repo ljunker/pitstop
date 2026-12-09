@@ -15,7 +15,7 @@ final class NavigationSession {
 
     var isActive: Bool { navigation != nil }
 
-    func start(request: PlanRequest, schedule: TripSchedule?, startIndex: Int) {
+    func start(tripName: String, request: PlanRequest, schedule: TripSchedule?, startIndex: Int) {
         end()
         let navigation = LiveNavigationViewModel(request: request, schedule: schedule, startIndex: startIndex)
         apply(AppSettings.shared, to: navigation)

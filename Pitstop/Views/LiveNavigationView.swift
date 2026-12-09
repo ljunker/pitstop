@@ -248,6 +248,13 @@ struct LiveNavigationView: View {
             HStack {
                 delayBadge
                 Spacer()
+                if let arrival = navigation.targetArrival {
+                    ShareLink(item: TripSharing.arrivalMessage(destination: navigation.targetWaypoint.name, arrival: arrival)) {
+                        Label("Ankunft teilen", systemImage: "square.and.arrow.up")
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.bordered)
+                }
                 Button(voice.isMuted ? "Ton an" : "Stumm", systemImage: voice.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
                     voice.isMuted.toggle()
                 }

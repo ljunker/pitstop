@@ -23,6 +23,7 @@ struct AppSettingsTests {
         #expect(settings.defaultPlanningMode == .departure)
         #expect(settings.defaultBufferMinutes == 0)
         #expect(settings.defaultStayMinutes == 0)
+        #expect(settings.reminderLeadMinutes == 15)
         #expect(settings.showsTraffic)
         #expect(settings.showsRealisticElevation)
         #expect(settings.refreshInterval == 120)
@@ -40,6 +41,7 @@ struct AppSettingsTests {
         settings.defaultPlanningMode = .arrival
         settings.defaultBufferMinutes = 15
         settings.defaultStayMinutes = 30
+        settings.reminderLeadMinutes = 30
         settings.showsTraffic = false
         settings.refreshInterval = 60
 
@@ -51,6 +53,7 @@ struct AppSettingsTests {
         #expect(reloaded.defaultPlanningMode == .arrival)
         #expect(reloaded.defaultBufferMinutes == 15)
         #expect(reloaded.defaultStayMinutes == 30)
+        #expect(reloaded.reminderLeadMinutes == 30)
         #expect(!reloaded.showsTraffic)
         #expect(reloaded.refreshInterval == 60)
     }

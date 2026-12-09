@@ -26,6 +26,18 @@ struct PlanningSettingsView: View {
             } header: {
                 Text("Neue Zwischenstopps")
             }
+
+            Section {
+                Picker("Erinnern", selection: $settings.reminderLeadMinutes) {
+                    ForEach([0, 5, 10, 15, 30, 45, 60], id: \.self) { minutes in
+                        Text(minutes == 0 ? "Zur Abfahrt" : "\(minutes) min vorher").tag(minutes)
+                    }
+                }
+            } header: {
+                Text("Abfahrtserinnerung")
+            } footer: {
+                Text("Gilt für Trips, bei denen die Erinnerung eingeschaltet ist. Bei „Ankunft um …“ wird die Abfahrt im Hintergrund mit aktuellem Verkehr neu berechnet.")
+            }
         }
         .navigationTitle("Planung")
         .navigationBarTitleDisplayMode(.inline)

@@ -4,6 +4,10 @@ import SwiftUI
 @main struct MyApp: App {
     @State private var session = NavigationSession.shared
 
+    init() {
+        DepartureReminder.shared.activate()
+    }
+
     var body: some Scene {
         WindowGroup {
             TripListView()
@@ -16,6 +20,9 @@ import SwiftUI
                 }
         }
         .modelContainer(AppStore.container)
+        .backgroundTask(.appRefresh(DepartureReminder.refreshTaskIdentifier)) {
+            await DepartureReminder.shared.refreshUpcomingTrips()
+        }
     }
 }
 

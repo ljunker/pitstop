@@ -362,7 +362,7 @@ final class CarPlayNavigationCoordinator: NSObject, CPMapTemplateDelegate {
             let item = CPListItem(text: waypoint.name, detailText: index == lastIndex ? "Ziel" : "Zwischenstopp \(index)")
             item.setImage(UIImage(systemName: index == lastIndex ? "flag.checkered" : "mappin"))
             item.handler = { [weak self] _, completion in
-                self?.session.start(request: request, schedule: nil, startIndex: index)
+                self?.session.start(tripName: trip.name, request: request, schedule: nil, startIndex: index)
                 self?.interfaceController.popToRootTemplate(animated: true, completion: nil)
                 completion()
             }

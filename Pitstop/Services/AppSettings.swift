@@ -74,6 +74,8 @@ final class AppSettings {
     var defaultPlanningMode: PlanningMode { didSet { defaults.set(defaultPlanningMode.rawValue, forKey: Key.defaultPlanningMode) } }
     var defaultBufferMinutes: Int { didSet { defaults.set(defaultBufferMinutes, forKey: Key.defaultBufferMinutes) } }
     var defaultStayMinutes: Int { didSet { defaults.set(defaultStayMinutes, forKey: Key.defaultStayMinutes) } }
+    /// So viele Minuten vor der Abfahrt erinnert die Abfahrtserinnerung.
+    var reminderLeadMinutes: Int { didSet { defaults.set(reminderLeadMinutes, forKey: Key.reminderLeadMinutes) } }
 
     // MARK: Karte
     var showsTraffic: Bool { didSet { defaults.set(showsTraffic, forKey: Key.showsTraffic) } }
@@ -97,6 +99,7 @@ final class AppSettings {
         defaultPlanningMode = defaults.string(forKey: Key.defaultPlanningMode).flatMap(PlanningMode.init) ?? .departure
         defaultBufferMinutes = defaults.object(forKey: Key.defaultBufferMinutes) as? Int ?? 0
         defaultStayMinutes = defaults.object(forKey: Key.defaultStayMinutes) as? Int ?? 0
+        reminderLeadMinutes = defaults.object(forKey: Key.reminderLeadMinutes) as? Int ?? 15
         showsTraffic = defaults.object(forKey: Key.showsTraffic) as? Bool ?? true
         showsRealisticElevation = defaults.object(forKey: Key.showsRealisticElevation) as? Bool ?? true
         refreshInterval = defaults.object(forKey: Key.refreshInterval) as? TimeInterval ?? 120
@@ -116,6 +119,7 @@ final class AppSettings {
         static let defaultPlanningMode = "defaultPlanningMode"
         static let defaultBufferMinutes = "defaultBufferMinutes"
         static let defaultStayMinutes = "defaultStayMinutes"
+        static let reminderLeadMinutes = "reminderLeadMinutes"
         static let showsTraffic = "showsTraffic"
         static let showsRealisticElevation = "showsRealisticElevation"
         static let refreshInterval = "refreshInterval"

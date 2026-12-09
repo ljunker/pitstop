@@ -1,11 +1,15 @@
 import SwiftData
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// App-Einstellungen. Die Build-Infos stehen bewusst ganz unten.
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @State private var isConfirmingDeletion = false
+    @State private var exportDocument: TripArchiveDocument?
+    @State private var isImporting = false
+    @State private var transferMessage: TransferMessage?
 
     var body: some View {
         NavigationStack {
@@ -28,17 +32,25 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("Daten") {
+                Section {
                     NavigationLink {
                         FavoritesView()
                     } label: {
                         Label("Favoriten", systemImage: "star")
                     }
                     LocationAccessRow()
+                    Button("Daten exportieren", systemImage: "square.and.arrow.up", action: exportData)
+                    Button("Daten importieren", systemImage: "square.and.arrow.down") {
+                        isImporting = true
+                    }
                     Button("Alle Trips löschen", systemImage: "trash", role: .destructive) {
                         isConfirmingDeletion = true
                     }
                     .foregroundStyle(.red)
+                } header: {
+                    Text("Daten")
+                } footer: {
+                    Text("Export und Import umfassen Trips, Vorlagen und Favoriten. Bereits vorhandene Einträge werden beim Import übersprungen.")
                 }
 
                 Section("Info") {
@@ -92,6 +104,76 @@ struct SettingsView: View {
             } message: {
                 Text("Alle Trips mit ihren Stopps werden von diesem iPhone gelöscht. Favoriten bleiben erhalten.")
             }
+            .fileExporter(
+                isPresented: Binding(get: { exportDocument != nil }, set: { if !$0 { exportDocument = nil } }),
+                document: exportDocument,
+                contentType: .json,
+                defaultFilename: TripArchiveDocument.defaultFilename()
+            ) { result in
+                if case let .failure(error) = result {
+                    transferMessage = TransferMessage(title: "Export fehlgeschlagen", message: error.localizedDescription)
+                }
+            }
+            .fileImporter(isPresented: $isImporting, allowedContentTypes: [.json]) { result in
+                importData(from: result)
+            }
+            .alert(
+                transferMessage?.title ?? "",
+                isPresented: Binding(get: { transferMessage != nil }, set: { if !$0 { transferMessage = nil } }),
+                presenting: transferMessage
+            ) { _ in
+                Button("OK") {}
+            } message: { message in
+                Text(message.message)
+            }
+        }
+    }
+
+    private func exportData() {
+        let trips = (try? modelContext.fetch(FetchDescriptor<Trip>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []
+        let favorites = (try? modelContext.fetch(FetchDescriptor<FavoritePlace>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []
+        guard !trips.isEmpty || !favorites.isEmpty else {
+            transferMessage = TransferMessage(title: "Nichts zu exportieren", message: "Es gibt noch keine Trips, Vorlagen oder Favoriten.")
+            return
+        }
+        exportDocument = TripArchiveDocument(archive: TripArchive(trips: trips, favorites: favorites))
+    }
+
+    private func importData(from result: Result<URL, any Error>) {
+        do {
+            let url = try result.get()
+            // Dateien aus „Dateien“ oder iCloud Drive liegen außerhalb der Sandbox.
+            let isAccessing = url.startAccessingSecurityScopedResource()
+            defer { if isAccessing { url.stopAccessingSecurityScopedResource() } }
+            let archive = try TripArchive.decode(Data(contentsOf: url))
+            let imported = try archive.insert(into: modelContext)
+            try modelContext.save()
+            scheduleReminders(for: imported.trips)
+
+            let skipped = archive.trips.count - imported.trips.count + archive.favorites.count - imported.favoriteCount
+            var message = """
+                \(imported.trips.count == 1 ? "1 Trip" : "\(imported.trips.count) Trips") und \
+                \(imported.favoriteCount == 1 ? "1 Favorit" : "\(imported.favoriteCount) Favoriten") importiert.
+                """
+            if skipped > 0 {
+                message += skipped == 1 ? " 1 Eintrag war bereits vorhanden." : " \(skipped) Einträge waren bereits vorhanden."
+            }
+            transferMessage = TransferMessage(title: "Import abgeschlossen", message: message)
+        } catch {
+            transferMessage = TransferMessage(title: "Import fehlgeschlagen", message: error.localizedDescription)
+        }
+    }
+
+    /// Plant die Abfahrtserinnerungen importierter Trips; ohne Netz holt das die Detailansicht später nach.
+    private func scheduleReminders(for trips: [Trip]) {
+        let reminded = trips.filter(\.remindsBeforeDeparture)
+        guard !reminded.isEmpty else { return }
+        Task {
+            for trip in reminded {
+                guard let departure = try? await DepartureReminder.shared.plannedDeparture(for: trip) else { continue }
+                await DepartureReminder.shared.update(for: trip, departure: departure)
+            }
+            DepartureReminder.shared.scheduleRefresh()
         }
     }
 
@@ -100,6 +182,13 @@ struct SettingsView: View {
         let trips = (try? modelContext.fetch(FetchDescriptor<Trip>())) ?? []
         trips.forEach(modelContext.delete)
     }
+}
+
+/// Rückmeldung nach Export oder Import.
+private struct TransferMessage: Identifiable {
+    let id = UUID()
+    var title: String
+    var message: String
 }
 
 /// Angaben aus der Info.plist des laufenden Builds.
