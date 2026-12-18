@@ -41,6 +41,11 @@ final class LiveNavigationViewModel {
 
     /// Wird gesetzt, sobald die View steht; in Tests ein Mitschnitt.
     @ObservationIgnored var announcer: (any SpeechAnnouncing)?
+    /// „Bissiger Beifahrer“; `nil`, wenn der Modus aus ist. Dann verhält sich die Navigation
+    /// exakt wie ohne ihn.
+    @ObservationIgnored var backseatDriver: BackseatDriver?
+    /// Zuletzt gemeldete Bemerkungen zum Vorab-Rendern; neu gemeldet wird nur bei Änderung.
+    @ObservationIgnored private var lastRemarkPrefetch: (texts: [String], reserved: String?)?
 
     @ObservationIgnored private let routeProvider: any RouteProvider
     @ObservationIgnored private let calculator: ScheduleCalculator
@@ -130,6 +135,9 @@ final class LiveNavigationViewModel {
         default:
             break
         }
+        // Nach Ansage und Vorab-Rendern: Bemerkungen haben immer den Vortritt verloren.
+        deliverPendingRemark()
+        prefetchRemarks()
     }
 
     func startGuidance() async {
@@ -137,6 +145,7 @@ final class LiveNavigationViewModel {
         activate(route)
         phase = .guiding
         announcer?.announce("Route zu \(targetWaypoint.name) gestartet.")
+        remark(on: .started(routeDistance: route.distance, travelTime: route.travelTime))
         await updateProjection()
     }
 
@@ -144,6 +153,7 @@ final class LiveNavigationViewModel {
         guard phase == .guiding, let offer = fasterRouteOffer else { return }
         activate(offer.route)
         announcer?.announce("Schnellere Route übernommen.")
+        remark(on: .fasterRouteAccepted)
         await updateProjection()
     }
 
@@ -178,6 +188,7 @@ final class LiveNavigationViewModel {
             selectedRouteID = options.first?.id
             phase = .choosingRoute
             prefetchRouteStart(options.first)
+            prefetchRemarks()
         } catch is CancellationError {
             return
         } catch {
@@ -227,6 +238,7 @@ final class LiveNavigationViewModel {
         // Erst ansagen, dann vorab rendern: Eine fällige Ansage bekommt den Renderer zuerst.
         announceIfNeeded(progress, speed: fix.speed)
         prefetchUpcomingAnnouncements()
+        backseatDriver?.checkLongTrip()
 
         guard !isRequestingRoute else { return }
         let sinceLastRequest = lastRouteRequest.map { now().timeIntervalSince($0) } ?? .infinity
@@ -260,6 +272,8 @@ final class LiveNavigationViewModel {
               phase == .guiding, target == targetIndex,
               let fastest = options.first else { return }
         activate(fastest)
+        // Erst nach der neuen Route melden: Zugestellt wird, sobald deren nächstes Manöver weit genug weg ist.
+        backseatDriver?.register(.rerouted)
         await updateProjection()
     }
 
@@ -283,6 +297,7 @@ final class LiveNavigationViewModel {
                 if acceptsFasterRoutesAutomatically {
                     activate(fastest)
                     announcer?.announce("Schnellere Route übernommen, \(Self.spokenMinutes(saving)) gespart.")
+                    backseatDriver?.register(.fasterRouteAccepted)
                 } else {
                     fasterRouteOffer = FasterRouteOffer(route: fastest, timeSaved: saving)
                 }
@@ -300,9 +315,11 @@ final class LiveNavigationViewModel {
         if isFinalTarget {
             phase = .finished
             announcer?.announce("Du hast dein Ziel \(name) erreicht.")
+            backseatDriver?.register(.reachedDestination)
         } else {
             phase = .arrived(stopIndex: targetIndex)
             announcer?.announce("Du hast \(name) erreicht.")
+            backseatDriver?.register(.reachedStop)
         }
     }
 
@@ -349,6 +366,8 @@ final class LiveNavigationViewModel {
         case 3: announcer?.announce(step.instructions, urgency: .immediate)
         default: announcer?.announce("In \(Self.spokenDistance(distance)): \(step.instructions)", urgency: .normal)
         }
+        // Nur nach der 1-km-Vorankündigung; Stufe 2 und 3 sind dem Manöver zu nah.
+        if stage == 1 { backseatDriver?.register(.stageOneAnnounced) }
     }
 
     /// Feste Sätze, die jederzeit kommen können und deshalb ebenfalls vorab gerendert werden.
@@ -361,6 +380,7 @@ final class LiveNavigationViewModel {
         guard let route = activeRoute, let index = progress?.maneuverStepIndex else { return }
         if let lastPrefetch, lastPrefetch.routeID == route.id, lastPrefetch.stepIndex == index { return }
         lastPrefetch = (route.id, index)
+        registerLongStretchIfNeeded(route: route)
         let upcoming = route.steps.indices.filter { $0 >= index }.prefix(2).map { route.steps[$0].instructions }
         var texts: [String] = []
         for (offset, instruction) in upcoming.enumerated() where !instruction.isEmpty {
@@ -405,6 +425,101 @@ final class LiveNavigationViewModel {
     nonisolated static func spokenMinutes(_ interval: TimeInterval) -> String {
         let minutes = max(1, Int((interval / 60).rounded()))
         return minutes == 1 ? "eine Minute" : "\(minutes) Minuten"
+    }
+
+    // MARK: - Bissiger Beifahrer
+
+    /// Meldet ein Ereignis und stellt eine daraus entstandene Bemerkung zu, sobald es sicher ist.
+    private func remark(on event: BackseatEvent) {
+        guard let backseatDriver else { return }
+        backseatDriver.register(event)
+        deliverPendingRemark()
+        prefetchRemarks()
+    }
+
+    /// Die Stummschaltung wurde aufgehoben.
+    func handleUnmute() {
+        guard phase == .guiding else { return }
+        remark(on: .unmuted)
+    }
+
+    /// Die Fahrt wird vorzeitig beendet. Die Bemerkung kommt sofort oder gar nicht: Danach wird die
+    /// Stimme entladen. Es folgt kein Manöver mehr, deshalb gilt kein Mindestabstand.
+    func handleCancellation() {
+        guard phase == .guiding, let backseatDriver, let announcer else { return }
+        guard backseatDriver.register(.cancelled), let text = backseatDriver.pendingText() else { return }
+        if announcer.remark(text) {
+            backseatDriver.markDelivered()
+        } else {
+            backseatDriver.abandonPending(.notPlayable)
+        }
+    }
+
+    /// Versucht, die ausstehende Bemerkung zuzustellen. Während der Führung nur, wenn das nächste
+    /// Manöver weit genug weg ist und für dieses Manöver noch keine 300-m- oder Jetzt-Ansage kam.
+    private func deliverPendingRemark() {
+        guard let backseatDriver, backseatDriver.pending != nil, let announcer else { return }
+        switch phase {
+        case .guiding, .arrived, .finished: break
+        default: return
+        }
+        // Zuerst den Text holen: Das prüft auch die Zustellfrist.
+        guard let text = backseatDriver.pendingText() else { return }
+        if phase == .guiding, backseatDriver.pendingNeedsManeuverGap, !hasRemarkGap {
+            backseatDriver.noteGateClosed()
+            return
+        }
+        if announcer.remark(text) {
+            backseatDriver.markDelivered()
+        } else {
+            backseatDriver.noteNotReady()
+        }
+    }
+
+    /// Sicherheitsabstand zum nächsten Manöver für Bemerkungen während der Führung.
+    private var hasRemarkGap: Bool {
+        guard let progress, !progress.isOffRoute, !isRerouting else { return false }
+        if let step = maneuverStep, let lastAnnouncement, lastAnnouncement.instruction == step.instructions, lastAnnouncement.stage >= 2 {
+            return false
+        }
+        return BackseatDriver.hasManeuverGap(distance: progress.distanceToManeuver, speed: lastFix?.speed ?? 0)
+    }
+
+    /// Neuer Abschnitt, auf dem lange kein Manöver kommt.
+    private func registerLongStretchIfNeeded(route: RouteOption) {
+        guard let backseatDriver, let progress, route.distance > 0 else { return }
+        let distance = progress.distanceToManeuver
+        let duration = distance * route.travelTime / route.distance
+        guard distance >= BackseatDriver.longStretchDistance || duration >= BackseatDriver.longStretchDuration else { return }
+        backseatDriver.register(.longStretch)
+    }
+
+    /// Meldet die wahrscheinlich nächsten Bemerkungen zum Vorab-Rendern, nur wenn sie sich ändern
+    /// (z. B. neue Viertelstunde in `{dauer}`). Der Abbruch-Satz hat einen eigenen Platz.
+    private func prefetchRemarks() {
+        guard let backseatDriver, let announcer else { return }
+        let texts: [String]
+        var reserved: String?
+        switch phase {
+        case .choosingRoute:
+            let route = selectedRoute ?? routeOptions.first
+            texts = route.flatMap { backseatDriver.predictedStartText(routeDistance: $0.distance, travelTime: $0.travelTime) }.map { [$0] } ?? []
+            reserved = backseatDriver.predictedText(for: .cancelled)
+        case .guiding:
+            var approaching: RemarkCategory?
+            if let remaining = progress?.remainingDistance, remaining < BackseatDriver.arrivalPrefetchDistance {
+                approaching = isFinalTarget ? backseatDriver.arrivalCategory : .pitstop
+            }
+            texts = backseatDriver.prefetchCandidates(approaching: approaching)
+            reserved = backseatDriver.predictedText(for: .cancelled)
+        case .arrived, .finished:
+            texts = backseatDriver.pending == nil ? [] : backseatDriver.pendingText().map { [$0] } ?? []
+        default:
+            return
+        }
+        if let lastRemarkPrefetch, lastRemarkPrefetch.texts == texts, lastRemarkPrefetch.reserved == reserved { return }
+        lastRemarkPrefetch = (texts, reserved)
+        announcer.prefetchRemarks(texts, reserved: reserved)
     }
 
     // MARK: - Hilfsfunktionen

@@ -72,6 +72,8 @@ final class AppSettings {
     var prefersNeuralVoice: Bool { didSet { defaults.set(prefersNeuralVoice, forKey: Key.prefersNeuralVoice) } }
     var neuralVoice: NeuralVoice { didSet { defaults.set(neuralVoice.rawValue, forKey: Key.neuralVoice) } }
     var fasterRoutePolicy: FasterRoutePolicy { didSet { defaults.set(fasterRoutePolicy.rawValue, forKey: Key.fasterRoutePolicy) } }
+    /// „Bissiger Beifahrer“: gelegentliche freche Bemerkungen nach Ansagen.
+    var backseatDriverEnabled: Bool { didSet { defaults.set(backseatDriverEnabled, forKey: Key.backseatDriverEnabled) } }
 
     // MARK: Planung
     var defaultPlanningMode: PlanningMode { didSet { defaults.set(defaultPlanningMode.rawValue, forKey: Key.defaultPlanningMode) } }
@@ -89,6 +91,8 @@ final class AppSettings {
     var refreshInterval: TimeInterval { didSet { defaults.set(refreshInterval, forKey: Key.refreshInterval) } }
     /// Mindestabstand zwischen zwei Neuberechnungen in Sekunden.
     var rerouteSpacing: TimeInterval { didSet { defaults.set(rerouteSpacing, forKey: Key.rerouteSpacing) } }
+    /// Beifahrer kommentiert jedes Ereignis ohne Mindestabstand. Wirkt nur in Debug-Builds.
+    var backseatDriverChatty: Bool { didSet { defaults.set(backseatDriverChatty, forKey: Key.backseatDriverChatty) } }
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -101,6 +105,7 @@ final class AppSettings {
         prefersNeuralVoice = defaults.object(forKey: Key.prefersNeuralVoice) as? Bool ?? true
         neuralVoice = defaults.string(forKey: Key.neuralVoice).flatMap(NeuralVoice.init) ?? .martin
         fasterRoutePolicy = defaults.string(forKey: Key.fasterRoutePolicy).flatMap(FasterRoutePolicy.init) ?? .threeMinutes
+        backseatDriverEnabled = defaults.bool(forKey: Key.backseatDriverEnabled)
         defaultPlanningMode = defaults.string(forKey: Key.defaultPlanningMode).flatMap(PlanningMode.init) ?? .departure
         defaultBufferMinutes = defaults.object(forKey: Key.defaultBufferMinutes) as? Int ?? 0
         defaultStayMinutes = defaults.object(forKey: Key.defaultStayMinutes) as? Int ?? 0
@@ -109,6 +114,7 @@ final class AppSettings {
         showsRealisticElevation = defaults.object(forKey: Key.showsRealisticElevation) as? Bool ?? true
         refreshInterval = defaults.object(forKey: Key.refreshInterval) as? TimeInterval ?? 120
         rerouteSpacing = defaults.object(forKey: Key.rerouteSpacing) as? TimeInterval ?? 20
+        backseatDriverChatty = defaults.bool(forKey: Key.backseatDriverChatty)
     }
 
     var routePreferences: RoutePreferences {
@@ -123,6 +129,8 @@ final class AppSettings {
         static let prefersNeuralVoice = "prefersNeuralVoice"
         static let neuralVoice = "neuralVoice"
         static let fasterRoutePolicy = "fasterRoutePolicy"
+        static let backseatDriverEnabled = "backseatDriverEnabled"
+        static let backseatDriverChatty = "backseatDriverChatty"
         static let defaultPlanningMode = "defaultPlanningMode"
         static let defaultBufferMinutes = "defaultBufferMinutes"
         static let defaultStayMinutes = "defaultStayMinutes"
