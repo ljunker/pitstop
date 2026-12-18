@@ -3,12 +3,14 @@ import SwiftData
 import SwiftUI
 
 struct LocationSearchView: View {
+    var title = "Stopp hinzufügen"
     let onSelect: (SearchedPlace) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \FavoritePlace.name) private var favorites: [FavoritePlace]
     @State private var viewModel = LocationSearchViewModel()
+    @State private var renamingFavorite: FavoritePlace?
 
     var body: some View {
         NavigationStack {
@@ -24,6 +26,12 @@ struct LocationSearchView: View {
                                 select(favorite)
                             } label: {
                                 PlaceLabel(title: favorite.name, subtitle: favorite.subtitle, systemImage: "star.fill")
+                            }
+                            .swipeActions(edge: .leading) {
+                                Button("Umbenennen", systemImage: "pencil") {
+                                    renamingFavorite = favorite
+                                }
+                                .tint(.blue)
                             }
                         }
                         .onDelete { offsets in
@@ -54,7 +62,10 @@ struct LocationSearchView: View {
                 placement: .navigationBarDrawer(displayMode: .always),
                 prompt: "Adresse oder Ort suchen"
             )
-            .navigationTitle("Stopp hinzufügen")
+            .nameAlert("Favorit umbenennen", for: $renamingFavorite, initialName: \.name) { favorite, name in
+                favorite.name = name
+            }
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

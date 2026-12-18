@@ -370,6 +370,62 @@ struct LiveNavigationViewModelTests {
         ])
     }
 
+    @Test("Bei jedem neuen Manöver werden die Ansagen des aktuellen und nächsten Manövers vorab gerendert")
+    func prefetchesUpcomingAnnouncements() async {
+        let clock = TestClock(time(8))
+        let path = line(origin, point(2000), segments: 20)
+        let provider = MockRouteProvider { _, _, _ in
+            [RouteOption(
+                name: "Teststraße", travelTime: 20 * 60, distance: 2000, path: path,
+                steps: [
+                    RouteStep(instructions: "", distance: 0, path: [origin]),
+                    RouteStep(instructions: "Rechts abbiegen", distance: 1500, path: Array(path[...15])),
+                    RouteStep(instructions: "Das Ziel befindet sich rechts", distance: 500, path: Array(path[15...])),
+                ]
+            )]
+        }
+        let recorder = AnnouncementRecorder()
+        let navigation = makeNavigation(provider: provider, clock: clock)
+        navigation.announcer = recorder
+        await navigation.handle(fix(origin))
+        await navigation.startGuidance()
+
+        // Schon während der Routenwahl: Startsatz und erste Manöver.
+        let maneuvers = [
+            "In einem Kilometer: Rechts abbiegen",
+            "In 300 Metern: Rechts abbiegen",
+            "Rechts abbiegen",
+            "In einem Kilometer: Das Ziel befindet sich rechts",
+            "In 300 Metern: Das Ziel befindet sich rechts",
+            "Das Ziel befindet sich rechts",
+        ]
+        #expect(recorder.prefetches.first == ["Route zu Ziel gestartet."] + maneuvers)
+
+        for meters in [400.0, 520, 650, 1200, 1480, 1490] {
+            await navigation.handle(fix(point(meters)))
+        }
+        // Erstes Update auf der Route: alle Stufen, in zeitlicher Reihenfolge. Danach gleiches
+        // Manöver, also kein erneuter Prefetch.
+        #expect(recorder.prefetches.count == 2)
+        #expect(recorder.prefetches.last == maneuvers + LiveNavigationViewModel.standingAnnouncements)
+        // Alle gesprochenen Texte lagen vorab gerendert bereit.
+        let prefetched = Set(recorder.prefetches.flatMap { $0 })
+        #expect(Set(recorder.texts).isSubset(of: prefetched))
+        // Nur „jetzt abbiegen“ ist dringend.
+        #expect(recorder.urgencies.last == .immediate)
+        #expect(recorder.urgencies.dropLast().allSatisfy { $0 == .normal })
+
+        // Neues Manöver 400 m vor dem Ziel: Stufe 1 wird sofort angesagt, vorab gerendert
+        // werden nur noch die folgenden Stufen.
+        await navigation.handle(fix(point(1600)))
+        #expect(recorder.texts.last == "In 400 Metern: Das Ziel befindet sich rechts")
+        #expect(recorder.prefetches.count == 3)
+        #expect(recorder.prefetches.last == [
+            "In 300 Metern: Das Ziel befindet sich rechts",
+            "Das Ziel befindet sich rechts",
+        ] + LiveNavigationViewModel.standingAnnouncements)
+    }
+
     @Test("Ankunft an einem Zwischenstopp, Weiterfahrt und Ziel")
     func arrivesAndContinues() async {
         let clock = TestClock(time(8))
@@ -457,5 +513,69 @@ struct LiveNavigationViewModelTests {
         let navigation = await delayedNavigation(schedule: schedule)
 
         #expect(isClose(navigation.delay, -10 * 60, within: 1))
+    }
+}
+
+// MARK: - Einstellungen in der Live-Navigation
+
+extension LiveNavigationViewModelTests {
+    /// Stau auf der direkten Route (30 min), der Umweg spart 15 min.
+    private static func congestDirectRoute(_ provider: MockRouteProvider) {
+        provider.respond { start, end, _ in
+            [
+                route(from: start, to: end, minutes: 30, name: "Direkt"),
+                route(from: start, to: end, minutes: 15, name: "Umweg", via: point(2500, east: 1500)),
+            ]
+        }
+    }
+
+    @Test("Automatisch übernommene Route ersetzt die aktive ohne Angebot")
+    func acceptsFasterRouteAutomatically() async {
+        let clock = TestClock(time(8))
+        let provider = Self.directAndDetour(directMinutes: 20, detourMinutes: 25)
+        let recorder = AnnouncementRecorder()
+        let navigation = makeNavigation(provider: provider, clock: clock)
+        navigation.acceptsFasterRoutesAutomatically = true
+        navigation.announcer = recorder
+        await navigation.handle(fix(origin))
+        await navigation.startGuidance()
+
+        Self.congestDirectRoute(provider)
+        clock.advance(by: 121)
+        await navigation.handle(fix(point(200)))
+
+        #expect(navigation.activeRoute?.name == "Umweg")
+        #expect(navigation.fasterRouteOffer == nil)
+        #expect(recorder.texts.last == "Schnellere Route übernommen, 15 Minuten gespart.")
+    }
+
+    @Test("Ohne Angebote bleibt die gefahrene Route, ihre Fahrzeit wird trotzdem aufgefrischt")
+    func offersNothingWhenDisabled() async {
+        let clock = TestClock(time(8))
+        let provider = Self.directAndDetour(directMinutes: 20, detourMinutes: 25)
+        let navigation = makeNavigation(provider: provider, clock: clock)
+        navigation.offersFasterRoutes = false
+        await navigation.handle(fix(origin))
+        await navigation.startGuidance()
+
+        Self.congestDirectRoute(provider)
+        clock.advance(by: 121)
+        await navigation.handle(fix(point(200)))
+
+        #expect(navigation.activeRoute?.name == "Direkt")
+        #expect(isClose(navigation.activeRoute?.travelTime, 30 * 60))
+        #expect(navigation.fasterRouteOffer == nil)
+    }
+
+    @Test("Routenvorlieben des Trips gehen an jede Routenabfrage")
+    func passesRoutePreferences() async {
+        let clock = TestClock(time(8))
+        let provider = Self.directAndDetour(directMinutes: 20, detourMinutes: 25)
+        var request = twoStopRequest()
+        request.preferences = RoutePreferences(avoidTolls: true, avoidHighways: true)
+        let navigation = makeNavigation(request: request, provider: provider, clock: clock)
+        await navigation.handle(fix(origin))
+
+        #expect(provider.calls.map(\.preferences) == [RoutePreferences(avoidTolls: true, avoidHighways: true)])
     }
 }

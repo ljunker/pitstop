@@ -2,16 +2,15 @@ import MapKit
 import SwiftUI
 
 /// Vollbild-Navigation: Routenwahl, Führung mit Live-Verkehr, Ankunft und Weiterfahrt über alle Stopps.
+/// Zeigt die geteilte `NavigationSession`; Beenden beendet die Fahrt auch in CarPlay.
 struct LiveNavigationView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var navigation: LiveNavigationViewModel
-    @State private var location = LocationService()
-    @State private var voice = VoiceGuidance()
+    @Bindable var navigation: LiveNavigationViewModel
     @State private var camera: MapCameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
 
-    init(request: PlanRequest, schedule: TripSchedule?, startIndex: Int) {
-        _navigation = State(initialValue: LiveNavigationViewModel(request: request, schedule: schedule, startIndex: startIndex))
-    }
+    private var session: NavigationSession { .shared }
+    private var location: LocationService { session.location }
+    private var voice: VoiceGuidance { session.voice }
+    private var settings: AppSettings { .shared }
 
     var body: some View {
         map
@@ -26,17 +25,10 @@ struct LiveNavigationView: View {
                     .padding(.horizontal)
             }
             .task {
-                navigation.announcer = voice
-                location.start()
                 UIApplication.shared.isIdleTimerDisabled = true
             }
             .onDisappear {
-                location.stop()
                 UIApplication.shared.isIdleTimerDisabled = false
-            }
-            .onChange(of: location.latestFix) { _, fix in
-                guard let fix else { return }
-                Task { await navigation.handle(fix) }
             }
             .onChange(of: navigation.phase) { _, phase in
                 withAnimation {
@@ -72,7 +64,7 @@ struct LiveNavigationView: View {
                    coordinate: navigation.targetWaypoint.coordinate.clLocationCoordinate)
                 .tint(navigation.isFinalTarget ? .red : .orange)
         }
-        .mapStyle(.standard(elevation: .realistic, showsTraffic: true))
+        .mapStyle(.standard(elevation: settings.showsRealisticElevation ? .realistic : .flat, showsTraffic: settings.showsTraffic))
         .mapControls {
             MapCompass()
             MapScaleView()
@@ -177,7 +169,7 @@ struct LiveNavigationView: View {
                             Link("Einstellungen öffnen", destination: url)
                                 .buttonStyle(.borderedProminent)
                         }
-                        Button("Beenden") { dismiss() }
+                        Button("Beenden") { session.end() }
                             .buttonStyle(.bordered)
                     }
                 }
@@ -196,7 +188,7 @@ struct LiveNavigationView: View {
                     destinationName: navigation.targetWaypoint.name
                 )
                 HStack {
-                    Button("Abbrechen") { dismiss() }
+                    Button("Abbrechen") { session.end() }
                         .buttonStyle(.bordered)
                     Button {
                         Task { await navigation.startGuidance() }
@@ -219,7 +211,7 @@ struct LiveNavigationView: View {
                 Label("Ziel \(navigation.targetWaypoint.name) erreicht", systemImage: "flag.checkered")
                     .font(.headline)
                 Button {
-                    dismiss()
+                    session.end()
                 } label: {
                     Text("Fertig").frame(maxWidth: .infinity)
                 }
@@ -232,7 +224,7 @@ struct LiveNavigationView: View {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red)
                 HStack {
-                    Button("Beenden") { dismiss() }
+                    Button("Beenden") { session.end() }
                         .buttonStyle(.bordered)
                     Button("Erneut versuchen") { Task { await navigation.retry() } }
                         .buttonStyle(.borderedProminent)
@@ -256,12 +248,19 @@ struct LiveNavigationView: View {
             HStack {
                 delayBadge
                 Spacer()
+                if let arrival = navigation.targetArrival {
+                    ShareLink(item: TripSharing.arrivalMessage(destination: navigation.targetWaypoint.name, arrival: arrival)) {
+                        Label("Ankunft teilen", systemImage: "square.and.arrow.up")
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.bordered)
+                }
                 Button(voice.isMuted ? "Ton an" : "Stumm", systemImage: voice.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
                     voice.isMuted.toggle()
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.bordered)
-                Button("Beenden", role: .destructive) { dismiss() }
+                Button("Beenden", role: .destructive) { session.end() }
                     .buttonStyle(.borderedProminent)
                     .tint(.red)
             }
@@ -313,7 +312,7 @@ struct LiveNavigationView: View {
                     .foregroundStyle(.secondary)
             }
             HStack {
-                Button("Beenden") { dismiss() }
+                Button("Beenden") { session.end() }
                     .buttonStyle(.bordered)
                 Button {
                     Task { await navigation.continueToNextStop() }
@@ -332,7 +331,7 @@ struct LiveNavigationView: View {
             Text(text)
                 .foregroundStyle(.secondary)
             Spacer()
-            Button("Abbrechen") { dismiss() }
+            Button("Abbrechen") { session.end() }
         }
     }
 }

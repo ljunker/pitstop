@@ -4,12 +4,17 @@ Roadtrip-Planer für iPhone. Plane Routen mit Zwischenstopps und Aufenthalten, b
 
 ## Funktionen
 
-- **Trips planen** – Start, Ziel und beliebig viele Zwischenstopps, jeweils mit Aufenthaltsdauer. Stopps lassen sich umsortieren und als Favoriten merken.
+- **Trips planen** – Start, Ziel und beliebig viele Zwischenstopps, jeweils mit Aufenthaltsdauer. Stopps lassen sich umsortieren, per Tippen durch einen anderen Ort ersetzen und als benannte Favoriten merken.
 - **Zwei Planungsmodi**
   - *Abfahrt um …*: Ab einer Abfahrtszeit vorwärts rechnen.
   - *Ankunft um …*: Von einer Wunsch-Ankunft rückwärts rechnen, optional mit Puffer.
 - **Zeitplan** – Ankunft und Abfahrt je Stopp, Fahrzeit, Gesamtdauer und Strecke. Fahrzeiten berücksichtigen den zu erwartenden Verkehr zur jeweiligen Uhrzeit.
 - **Karte** – Gesamte Route mit allen Stopps.
+- **Reihenfolge optimieren** – Zwischenstopps (2–6) in die Reihenfolge mit der kürzesten Gesamtfahrzeit bringen; Start und Ziel bleiben.
+- **Abfahrtserinnerung** – Mitteilung vor der geplanten Abfahrt. Bei „Ankunft um …“ wird die Abfahrt im Hintergrund mit aktuellem Verkehr neu berechnet.
+- **Duplizieren, Rückfahrt, Vorlagen** – Trips kopieren, mit umgedrehten Stopps als Rückfahrt anlegen oder als Vorlage für wiederkehrende Fahrten sichern.
+- **Export und Import** – Alle Trips, Vorlagen und Favoriten als JSON-Datei sichern (z. B. in „Dateien“ oder iCloud Drive) und wieder einlesen; vorhandene Einträge werden dabei übersprungen.
+- **Teilen** – Trip mit Zeitplan und Apple-Maps-Link teilen, unterwegs die voraussichtliche Ankunft verschicken.
 - **Live-Navigation**
   - Routenalternativen vergleichen und auswählen
   - Abbiegehinweise mit Sprachansagen
@@ -17,6 +22,8 @@ Roadtrip-Planer für iPhone. Plane Routen mit Zwischenstopps und Aufenthalten, b
   - Hinweis auf schnellere Routen
   - Abgleich mit dem Zeitplan („Im Plan“ / „+12 min ggü. Plan“)
   - Weiterfahrt von Stopp zu Stopp
+- **CarPlay** – Trip und nächsten Stopp im Auto wählen, Routenvorschau, Abbiegehinweise, Neuberechnung, schnellere Routen und Weiterfahrt. iPhone und CarPlay zeigen dieselbe Fahrt.
+- **Einstellungen** – Maut und Autobahnen meiden, Sprachansagen, Umgang mit schnelleren Routen, Vorgaben für neue Trips, Kartendarstellung, Favoriten verwalten, Standortzugriff und Build-Infos.
 - **Apple Maps** – Nächsten Stopp alternativ in Apple Maps öffnen.
 - **Privat** – Alle Daten bleiben lokal auf dem Gerät. Kein Konto, kein Tracking, kein eigener Server.
 
@@ -47,12 +54,20 @@ Pitstop/
 │   ├── LocationService.swift    CoreLocation-Wrapper
 │   ├── VoiceGuidance.swift      Sprachansagen (AVSpeechSynthesizer)
 │   ├── NavigationService.swift  Übergabe an Apple Maps
+│   ├── NavigationSession.swift  Laufende Fahrt, geteilt von iPhone und CarPlay
+│   ├── DepartureReminder.swift  Abfahrtserinnerung inkl. Hintergrundaktualisierung
+│   ├── RouteOptimizer.swift     Beste Reihenfolge der Zwischenstopps
+│   ├── TripSharing.swift        Texte zum Teilen
+│   ├── TripArchive.swift        Export und Import von Trips und Favoriten als JSON
+│   ├── AppSettings.swift        Einstellungen (UserDefaults)
 │   └── RoutingError.swift       Fehler mit lesbaren Meldungen
+├── CarPlay/                     CarPlay-Szene (Kartenvorlage, Führung, Karte)
 ├── ViewModels/
 │   ├── TripPlannerViewModel.swift      Zeitplan inkl. Lade-/Fehlerzustand
 │   ├── LiveNavigationViewModel.swift   Ablauf der Live-Navigation
 │   └── LocationSearchViewModel.swift   Ortssuche (MKLocalSearch)
 └── Views/                       SwiftUI-Views
+    └── Settings/                Einstellungen mit Unterseiten
 
 PitstopTests/                    Unit-Tests (Swift Testing)
 ```
@@ -76,6 +91,10 @@ Für die Live-Navigation im Simulator einen Standort setzen: *Features → Locat
 xcrun simctl location booted set 48.13743,11.57549
 ```
 
+### CarPlay
+
+Für CarPlay braucht die App das Entitlement `com.apple.developer.carplay-maps`. Im Simulator genügt die Entitlements-Datei (*I/O → External Displays → CarPlay*). Auf echten Geräten muss Apple das Entitlement erst für das Team freischalten, sonst schlägt die Signierung fehl.
+
 ## Tests
 
 Die Tests nutzen das Swift-Testing-Framework und laufen ohne Netzwerk über Mock-Provider.
@@ -96,6 +115,8 @@ Abgedeckt sind u. a. die Zeitplan-Berechnung (vorwärts, rückwärts, Puffer, Au
 | Standort (beim Verwenden) | Startpunkt vorschlagen, Live-Navigation |
 | Hintergrundmodus `location` | Navigation läuft bei gesperrtem Bildschirm weiter |
 | Hintergrundmodus `audio` | Sprachansagen im Hintergrund |
+| Hintergrundmodus `fetch` | Abfahrtszeit für Erinnerungen mit aktuellem Verkehr neu berechnen |
+| Mitteilungen | Abfahrtserinnerung (wird beim Einschalten erfragt) |
 
 ## Datenschutz
 

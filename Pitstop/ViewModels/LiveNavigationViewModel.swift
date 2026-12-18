@@ -50,6 +50,8 @@ final class LiveNavigationViewModel {
     @ObservationIgnored private var lastRouteRequest: Date?
     @ObservationIgnored private var isRequestingRoute = false
     @ObservationIgnored private var lastAnnouncement: (instruction: String, stage: Int)?
+    /// Route und Manöver, für die zuletzt Ansagen vorab gerendert wurden.
+    @ObservationIgnored private var lastPrefetch: (routeID: RouteOption.ID, stepIndex: Int)?
     @ObservationIgnored private var dismissedRouteNames: Set<String> = []
 
     /// Abstand der Verkehrs-Refreshs während der Fahrt.
@@ -60,6 +62,10 @@ final class LiveNavigationViewModel {
     @ObservationIgnored var minimumTimeSaving: TimeInterval = 3 * 60
     /// … und mindestens diesen Anteil der aktuellen Restfahrzeit.
     @ObservationIgnored var minimumRelativeSaving = 0.1
+    /// Ohne Angebote wird beim Refresh nur die Fahrzeit der gefahrenen Route aufgefrischt.
+    @ObservationIgnored var offersFasterRoutes = true
+    /// Eine schnellere Route ohne Rückfrage übernehmen, statt sie anzubieten.
+    @ObservationIgnored var acceptsFasterRoutesAutomatically = false
     /// Ungenauere Positionen werden für die erste Routenabfrage ignoriert.
     @ObservationIgnored var maximumStartAccuracy: Double = 200
 
@@ -171,6 +177,7 @@ final class LiveNavigationViewModel {
             routeOptions = options
             selectedRouteID = options.first?.id
             phase = .choosingRoute
+            prefetchRouteStart(options.first)
         } catch is CancellationError {
             return
         } catch {
@@ -184,7 +191,7 @@ final class LiveNavigationViewModel {
         let target = targetWaypoint
         let options: [RouteOption]
         do {
-            options = try await routeProvider.routes(from: origin, to: target.coordinate, departure: now())
+            options = try await routeProvider.routes(from: origin, to: target.coordinate, departure: now(), preferences: request.preferences)
         } catch RoutingError.routeNotFound {
             throw RoutingError.noRoute(from: "deinem Standort", to: target.name)
         }
@@ -217,7 +224,9 @@ final class LiveNavigationViewModel {
             arrive()
             return
         }
+        // Erst ansagen, dann vorab rendern: Eine fällige Ansage bekommt den Renderer zuerst.
         announceIfNeeded(progress, speed: fix.speed)
+        prefetchUpcomingAnnouncements()
 
         guard !isRequestingRoute else { return }
         let sinceLastRequest = lastRouteRequest.map { now().timeIntervalSince($0) } ?? .infinity
@@ -255,7 +264,7 @@ final class LiveNavigationViewModel {
     }
 
     /// Regelmäßige Abfrage mit aktuellem Verkehr: Fahrzeit der gefahrenen Route auffrischen
-    /// und eine deutlich schnellere Alternative anbieten.
+    /// und eine deutlich schnellere Alternative anbieten oder direkt übernehmen.
     private func refresh(from origin: Coordinate) async {
         guard let current = activeRoute else { return }
         isRequestingRoute = true
@@ -268,10 +277,15 @@ final class LiveNavigationViewModel {
         if let matched { activate(matched) }
 
         let reference = matched?.travelTime ?? progress?.remainingTime ?? current.travelTime
-        if let fastest = options.first, fastest.id != matched?.id, !dismissedRouteNames.contains(fastest.name) {
+        if offersFasterRoutes, let fastest = options.first, fastest.id != matched?.id, !dismissedRouteNames.contains(fastest.name) {
             let saving = reference - fastest.travelTime
             if saving >= minimumTimeSaving, saving >= reference * minimumRelativeSaving {
-                fasterRouteOffer = FasterRouteOffer(route: fastest, timeSaved: saving)
+                if acceptsFasterRoutesAutomatically {
+                    activate(fastest)
+                    announcer?.announce("Schnellere Route übernommen, \(Self.spokenMinutes(saving)) gespart.")
+                } else {
+                    fasterRouteOffer = FasterRouteOffer(route: fastest, timeSaved: saving)
+                }
             }
         }
         await updateProjection()
@@ -302,7 +316,7 @@ final class LiveNavigationViewModel {
         let target = targetIndex
         let remaining = Array(request.waypoints[target...])
         let departure = arrival.addingTimeInterval(remaining[0].stayDuration)
-        guard let schedule = try? await calculator.forward(remaining, departure: departure),
+        guard let schedule = try? await calculator.forward(remaining, departure: departure, preferences: request.preferences),
               target == targetIndex, let finalArrival = schedule.finalArrival else { return }
         remainingTailDuration = finalArrival.timeIntervalSince(arrival)
     }
@@ -332,9 +346,48 @@ final class LiveNavigationViewModel {
         lastAnnouncement = (step.instructions, stage)
 
         switch stage {
-        case 3: announcer?.announce(step.instructions)
-        default: announcer?.announce("In \(Self.spokenDistance(distance)): \(step.instructions)")
+        case 3: announcer?.announce(step.instructions, urgency: .immediate)
+        default: announcer?.announce("In \(Self.spokenDistance(distance)): \(step.instructions)", urgency: .normal)
         }
+    }
+
+    /// Feste Sätze, die jederzeit kommen können und deshalb ebenfalls vorab gerendert werden.
+    nonisolated static let standingAnnouncements = ["Route wird neu berechnet.", "Schnellere Route übernommen."]
+
+    /// Meldet bei jedem neuen Manöver die noch kommenden Ansagen des aktuellen und des nächsten
+    /// Manövers, damit sie ohne Render-Verzögerung kommen. Läuft nach `announceIfNeeded`, damit
+    /// eine sofort fällige Ansage den Renderer zuerst bekommt; deren Stufe wird ausgelassen.
+    private func prefetchUpcomingAnnouncements() {
+        guard let route = activeRoute, let index = progress?.maneuverStepIndex else { return }
+        if let lastPrefetch, lastPrefetch.routeID == route.id, lastPrefetch.stepIndex == index { return }
+        lastPrefetch = (route.id, index)
+        let upcoming = route.steps.indices.filter { $0 >= index }.prefix(2).map { route.steps[$0].instructions }
+        var texts: [String] = []
+        for (offset, instruction) in upcoming.enumerated() where !instruction.isEmpty {
+            var announced = 0
+            if offset == 0, let lastAnnouncement, lastAnnouncement.instruction == instruction {
+                announced = lastAnnouncement.stage
+            }
+            texts += Self.announcementTexts(for: instruction, after: announced)
+        }
+        announcer?.prefetch(texts + Self.standingAnnouncements)
+    }
+
+    /// Während der Routenwahl: Startsatz und erste Manöver der vorausgewählten Route.
+    private func prefetchRouteStart(_ route: RouteOption?) {
+        let instructions = route?.steps.map(\.instructions).filter { !$0.isEmpty }.prefix(2) ?? []
+        announcer?.prefetch(["Route zu \(targetWaypoint.name) gestartet."] + instructions.flatMap { Self.announcementTexts(for: $0) })
+    }
+
+    /// Texte der Ansagestufen nach `stage` in zeitlicher Reihenfolge (1 km, 300 m, jetzt), mit
+    /// dem Abstand, der beim Erreichen der Stufe gesprochen wird.
+    nonisolated static func announcementTexts(for instruction: String, after stage: Int = 0) -> [String] {
+        let all = [
+            "In \(spokenDistance(1000)): \(instruction)",
+            "In \(spokenDistance(300)): \(instruction)",
+            instruction,
+        ]
+        return Array(all.dropFirst(min(max(stage, 0), all.count)))
     }
 
     /// Tatsächlicher Abstand, gerundet wie gesprochen (unter 1 km auf 50 m, darüber auf 100 m).
@@ -347,6 +400,11 @@ final class LiveNavigationViewModel {
         }
         let rounded = max(50, Int((meters / 50).rounded()) * 50)
         return "\(rounded) Metern"
+    }
+
+    nonisolated static func spokenMinutes(_ interval: TimeInterval) -> String {
+        let minutes = max(1, Int((interval / 60).rounded()))
+        return minutes == 1 ? "eine Minute" : "\(minutes) Minuten"
     }
 
     // MARK: - Hilfsfunktionen

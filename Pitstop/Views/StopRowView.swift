@@ -4,35 +4,51 @@ struct StopRowView: View {
     @Bindable var stop: Stop
     let role: StopRole
     var isFavorite = false
+    /// Tippen auf Name und Adresse, z. B. um den Ort zu ändern.
+    var onSelect: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
-                Image(systemName: role.symbol)
-                    .foregroundStyle(role.tint)
-                    .frame(width: 24)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        Text(stop.name)
-                            .font(.body)
-                        if isFavorite {
-                            Image(systemName: "star.fill")
-                                .font(.caption)
-                                .foregroundStyle(.yellow)
-                                .accessibilityLabel("Favorit")
-                        }
-                    }
-                    Text(role.title + (stop.subtitle.isEmpty ? "" : " · \(stop.subtitle)"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+            // Eigener Button statt der ganzen Zeile, damit der Aufenthalts-Picker bedienbar bleibt.
+            Button {
+                onSelect?()
+            } label: {
+                place
             }
+            .buttonStyle(.plain)
+            .disabled(onSelect == nil)
+            .accessibilityHint(onSelect == nil ? "" : "Ort ändern")
             if role == .waypoint {
                 StayDurationPicker(duration: $stop.stayDuration)
                     .padding(.leading, 36)
             }
         }
+    }
+
+    private var place: some View {
+        HStack(spacing: 12) {
+            Image(systemName: role.symbol)
+                .foregroundStyle(role.tint)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(stop.name)
+                        .font(.body)
+                    if isFavorite {
+                        Image(systemName: "star.fill")
+                            .font(.caption)
+                            .foregroundStyle(.yellow)
+                            .accessibilityLabel("Favorit")
+                    }
+                }
+                Text(role.title + (stop.subtitle.isEmpty ? "" : " · \(stop.subtitle)"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(.rect)
     }
 }
 

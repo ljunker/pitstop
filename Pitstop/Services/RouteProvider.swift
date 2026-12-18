@@ -26,7 +26,7 @@ nonisolated struct RouteOption: Identifiable, Hashable, Sendable {
 /// Liefert Routen inklusive Alternativen für die Live-Navigation.
 /// Produktiv über MapKit, in Tests über einen Mock.
 nonisolated protocol RouteProvider: Sendable {
-    func routes(from origin: Coordinate, to destination: Coordinate, departure: Date) async throws -> [RouteOption]
+    func routes(from origin: Coordinate, to destination: Coordinate, departure: Date, preferences: RoutePreferences) async throws -> [RouteOption]
 }
 
 /// Geometrie auf der Erdkugel; für die kurzen Abstände der Navigation genügen lokale Näherungen.

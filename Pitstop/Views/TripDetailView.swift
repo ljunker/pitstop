@@ -3,20 +3,38 @@ import SwiftUI
 
 struct TripDetailView: View {
     @Bindable var trip: Trip
+    /// Öffnet einen anderen Trip, etwa eine gerade angelegte Kopie.
+    var open: (Trip) -> Void = { _ in }
 
     @Environment(\.modelContext) private var modelContext
     @Query private var favorites: [FavoritePlace]
-    @State private var isSearching = false
+    @State private var search: StopSearch?
+    /// Stopp, der gerade als Favorit benannt wird.
+    @State private var newFavorite: Stop?
+    @State private var renamingFavorite: FavoritePlace?
     @State private var planner = TripPlannerViewModel()
-    @State private var liveNavigation: LiveNavigationLaunch?
+    @State private var isOptimizing = false
+    @State private var optimization: RouteOptimization?
+    @State private var optimizationError: String?
+    @State private var isReminderDenied = false
 
     var body: some View {
         List {
+            if trip.isTemplate {
+                Section {
+                    Button("Trip aus Vorlage erstellen", systemImage: "plus.rectangle.on.rectangle") {
+                        open(trip.duplicate(named: trip.name, in: modelContext))
+                    }
+                } footer: {
+                    Text("Vorlagen sind Ausgangspunkt für wiederkehrende Fahrten. Ein neuer Trip übernimmt Stopps, Aufenthalte und Uhrzeit.")
+                }
+            }
+
             Section("Name") {
                 TextField("Name des Trips", text: $trip.name)
             }
 
-            Section("Zeit") {
+            Section {
                 Picker("Modus", selection: $trip.planningMode) {
                     ForEach(PlanningMode.allCases) { mode in
                         Text(mode.title).tag(mode)
@@ -34,20 +52,43 @@ struct TripDetailView: View {
                         LabeledContent("Puffer", value: "\(trip.bufferMinutes) min")
                     }
                 }
+
+                if !trip.isTemplate {
+                    Toggle("An Abfahrt erinnern", isOn: reminderBinding)
+                }
+            } header: {
+                Text("Zeit")
+            } footer: {
+                if let footer = reminderFooter {
+                    Text(footer)
+                }
             }
 
             Section {
                 let stops = trip.sortedStops
                 ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
                     let favorite = favorites.favorite(for: stop)
-                    StopRowView(stop: stop, role: StopRole(index: index, count: stops.count), isFavorite: favorite != nil)
-                        .swipeActions(edge: .leading) {
-                            favoriteButton(for: stop, favorite: favorite)
-                                .tint(.yellow)
+                    StopRowView(
+                        stop: stop,
+                        role: StopRole(index: index, count: stops.count),
+                        isFavorite: favorite != nil,
+                        onSelect: { search = .replace(stop) }
+                    )
+                    .swipeActions(edge: .leading) {
+                        favoriteButton(for: stop, favorite: favorite)
+                            .tint(.yellow)
+                    }
+                    .contextMenu {
+                        Button("Ort ändern", systemImage: "magnifyingglass") {
+                            search = .replace(stop)
                         }
-                        .contextMenu {
-                            favoriteButton(for: stop, favorite: favorite)
+                        favoriteButton(for: stop, favorite: favorite)
+                        if let favorite {
+                            Button("Favorit umbenennen", systemImage: "pencil") {
+                                renamingFavorite = favorite
+                            }
                         }
+                    }
                 }
                 .onMove { source, destination in
                     trip.moveStops(fromOffsets: source, toOffset: destination)
@@ -57,7 +98,22 @@ struct TripDetailView: View {
                 }
 
                 Button("Stopp hinzufügen", systemImage: "plus.circle.fill") {
-                    isSearching = true
+                    search = .add
+                }
+
+                if RouteOptimizer.canOptimize(stopCount: stops.count) {
+                    Button {
+                        optimizeOrder()
+                    } label: {
+                        HStack {
+                            Label("Reihenfolge optimieren", systemImage: "wand.and.stars")
+                            if isOptimizing {
+                                Spacer()
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(isOptimizing)
                 }
             } header: {
                 Text("Stopps")
@@ -70,7 +126,15 @@ struct TripDetailView: View {
         .navigationTitle(trip.name.isEmpty ? "Trip" : trip.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            EditButton()
+            ToolbarItem(placement: .topBarTrailing) {
+                EditButton()
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                tripMenu
+            }
+        }
+        .task(id: ReminderInputs(trip: trip, departure: reminderDeparture)) {
+            await updateReminder()
         }
         .task {
             // Beim Öffnen einmal berechnen; danach nur auf Wunsch, um MapKit-Drosselung zu vermeiden.
@@ -78,19 +142,166 @@ struct TripDetailView: View {
                 planner.calculate(trip.planRequest)
             }
         }
-        .sheet(isPresented: $isSearching) {
-            LocationSearchView { place in
-                trip.addStop(Stop(
-                    name: place.name,
-                    subtitle: place.subtitle,
-                    latitude: place.coordinate.latitude,
-                    longitude: place.coordinate.longitude
-                ))
+        .sheet(item: $search) { search in
+            LocationSearchView(title: search.title) { place in
+                switch search {
+                case .add:
+                    addStop(place)
+                case let .replace(stop):
+                    stop.replace(with: place)
+                }
             }
         }
-        .fullScreenCover(item: $liveNavigation) { launch in
-            LiveNavigationView(request: launch.request, schedule: launch.schedule, startIndex: launch.startIndex)
+        .nameAlert("Favorit benennen", for: $newFavorite, initialName: \.name) { stop, name in
+            let favorite = FavoritePlace(stop: stop)
+            favorite.name = name
+            modelContext.insert(favorite)
         }
+        .nameAlert("Favorit umbenennen", for: $renamingFavorite, initialName: \.name) { favorite, name in
+            favorite.name = name
+        }
+        .alert(optimizationTitle, isPresented: Binding(get: { optimization != nil }, set: { if !$0 { optimization = nil } }), presenting: optimization) { result in
+            if result.isImprovement {
+                Button("Übernehmen") {
+                    trip.reorderStops(result.order)
+                }
+                Button("Abbrechen", role: .cancel) {}
+            } else {
+                Button("OK", role: .cancel) {}
+            }
+        } message: { result in
+            Text(optimizationMessage(for: result))
+        }
+        .alert("Optimierung fehlgeschlagen", isPresented: Binding(get: { optimizationError != nil }, set: { if !$0 { optimizationError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(optimizationError ?? "")
+        }
+        .alert("Mitteilungen nicht erlaubt", isPresented: $isReminderDenied) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Erlaube Mitteilungen für Pitstop in den Einstellungen, um an die Abfahrt erinnert zu werden.")
+        }
+    }
+
+    // MARK: - Menü
+
+    private var tripMenu: some View {
+        Menu("Mehr", systemImage: "ellipsis.circle") {
+            let request = trip.planRequest
+            ShareLink(item: TripSharing.text(name: trip.name, waypoints: request.waypoints, schedule: currentSchedule(for: request))) {
+                Label("Teilen", systemImage: "square.and.arrow.up")
+            }
+            Divider()
+            Button("Duplizieren", systemImage: "plus.square.on.square") {
+                open(trip.duplicate(named: "\(trip.name) (Kopie)", in: modelContext))
+            }
+            if trip.stops.count >= 2 {
+                Button("Rückfahrt erstellen", systemImage: "arrow.uturn.backward") {
+                    open(trip.duplicate(named: "\(trip.name) – Rückfahrt", reversed: true, in: modelContext))
+                }
+            }
+            if !trip.isTemplate {
+                Button("Als Vorlage sichern", systemImage: "square.and.arrow.down.on.square") {
+                    trip.duplicate(named: trip.name, asTemplate: true, in: modelContext)
+                }
+            }
+        }
+    }
+
+    // MARK: - Abfahrtserinnerung
+
+    private var reminderBinding: Binding<Bool> {
+        Binding(
+            get: { trip.remindsBeforeDeparture },
+            set: { isOn in
+                guard isOn else {
+                    trip.remindsBeforeDeparture = false
+                    return
+                }
+                Task {
+                    if await DepartureReminder.shared.requestAuthorization() {
+                        trip.remindsBeforeDeparture = true
+                        // Im Ankunftsmodus braucht die Erinnerung die berechnete Abfahrt.
+                        if trip.planningMode == .arrival, planner.schedule == nil, !planner.isLoading, trip.stops.count >= 2 {
+                            planner.calculate(trip.planRequest)
+                        }
+                    } else {
+                        isReminderDenied = true
+                    }
+                }
+            }
+        )
+    }
+
+    /// Abfahrt, an die erinnert wird. Im Ankunftsmodus nur aus einem aktuellen Zeitplan.
+    private var reminderDeparture: Date? {
+        switch trip.planningMode {
+        case .departure: trip.referenceDate
+        case .arrival: currentSchedule(for: trip.planRequest)?.startDeparture
+        }
+    }
+
+    private var reminderFooter: String? {
+        guard trip.remindsBeforeDeparture, !trip.isTemplate else { return nil }
+        guard let departure = reminderDeparture else {
+            return "Berechne den Zeitplan, damit die Erinnerung die Abfahrtszeit kennt."
+        }
+        guard departure > .now else { return "Die Abfahrt liegt in der Vergangenheit." }
+        let lead = AppSettings.shared.reminderLeadMinutes
+        let reminder = departure.addingTimeInterval(TimeInterval(-lead * 60))
+        return "Erinnerung am \(reminder.formatted(date: .abbreviated, time: .shortened))"
+            + (lead > 0 ? ", \(lead) min vor der Abfahrt." : ".")
+    }
+
+    private func updateReminder() async {
+        let departure = reminderDeparture
+        // Im Ankunftsmodus ohne aktuellen Plan die bisherige Erinnerung behalten, bis neu berechnet ist.
+        if trip.remindsBeforeDeparture, departure == nil { return }
+        await DepartureReminder.shared.update(for: trip, departure: departure)
+    }
+
+    // MARK: - Reihenfolge
+
+    private func optimizeOrder() {
+        let request = trip.planRequest
+        let departure = currentSchedule(for: request)?.startDeparture ?? trip.referenceDate
+        isOptimizing = true
+        Task {
+            defer { isOptimizing = false }
+            do {
+                let optimizer = RouteOptimizer(provider: MapKitTravelTimeProvider.shared)
+                optimization = try await optimizer.optimize(request.waypoints, departure: departure, preferences: request.preferences)
+            } catch {
+                optimizationError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
+        }
+    }
+
+    private var optimizationTitle: String {
+        optimization?.isImprovement == true ? "Schnellere Reihenfolge gefunden" : "Reihenfolge passt"
+    }
+
+    private func optimizationMessage(for result: RouteOptimization) -> String {
+        guard result.isImprovement else {
+            return "Die aktuelle Reihenfolge ist bereits die schnellste."
+        }
+        let stops = trip.sortedStops
+        let names = result.order.compactMap { stops.indices.contains($0) ? stops[$0].name : nil }
+        return names.joined(separator: " → ")
+            + "\n\nSpart etwa \(DurationFormatting.string(from: result.timeSaved)) Fahrzeit."
+    }
+
+    private func addStop(_ place: SearchedPlace) {
+        // Ab zwei Stopps landet der neue Stopp vor dem Ziel und wird damit Zwischenstopp.
+        let stay = trip.stops.count >= 2 ? TimeInterval(AppSettings.shared.defaultStayMinutes * 60) : 0
+        trip.addStop(Stop(
+            name: place.name,
+            subtitle: place.subtitle,
+            latitude: place.coordinate.latitude,
+            longitude: place.coordinate.longitude,
+            stayDuration: stay
+        ))
     }
 
     private func favoriteButton(for stop: Stop, favorite: FavoritePlace?) -> some View {
@@ -98,7 +309,7 @@ struct TripDetailView: View {
             if let favorite {
                 modelContext.delete(favorite)
             } else {
-                modelContext.insert(FavoritePlace(stop: stop))
+                newFavorite = stop
             }
         } label: {
             if favorite != nil {
@@ -164,11 +375,11 @@ struct TripDetailView: View {
             }
         }
 
-        if let nextIndex = nextStopIndex(for: request) {
+        if !trip.isTemplate, let nextIndex = nextStopIndex(for: request) {
             let next = request.waypoints[nextIndex]
             Section {
                 Button {
-                    liveNavigation = LiveNavigationLaunch(request: request, schedule: currentSchedule(for: request), startIndex: nextIndex)
+                    NavigationSession.shared.start(tripName: trip.name, request: request, schedule: currentSchedule(for: request), startIndex: nextIndex)
                 } label: {
                     Label {
                         VStack(alignment: .leading) {
@@ -220,10 +431,38 @@ struct TripDetailView: View {
     }
 }
 
-/// Momentaufnahme der Eingaben beim Start der Live-Navigation.
-private struct LiveNavigationLaunch: Identifiable {
-    let id = UUID()
-    let request: PlanRequest
-    let schedule: TripSchedule?
-    let startIndex: Int
+/// Eingaben, bei deren Änderung die Abfahrtserinnerung neu geplant wird.
+private struct ReminderInputs: Equatable {
+    var isEnabled: Bool
+    var isTemplate: Bool
+    var name: String
+    var departure: Date?
+
+    init(trip: Trip, departure: Date?) {
+        isEnabled = trip.remindsBeforeDeparture
+        isTemplate = trip.isTemplate
+        name = trip.name
+        self.departure = departure
+    }
+}
+
+/// Wofür die Ortssuche geöffnet wurde.
+private enum StopSearch: Identifiable {
+    case add
+    /// Ort eines bestehenden Stopps ersetzen; Reihenfolge und Aufenthalt bleiben.
+    case replace(Stop)
+
+    var id: String {
+        switch self {
+        case .add: "add"
+        case let .replace(stop): "replace-\(ObjectIdentifier(stop))"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .add: "Stopp hinzufügen"
+        case .replace: "Stopp ersetzen"
+        }
+    }
 }

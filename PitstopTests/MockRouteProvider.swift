@@ -8,6 +8,7 @@ final class MockRouteProvider: RouteProvider, @unchecked Sendable {
         var origin: Coordinate
         var destination: Coordinate
         var departure: Date
+        var preferences = RoutePreferences()
     }
 
     private let lock = NSLock()
@@ -27,9 +28,9 @@ final class MockRouteProvider: RouteProvider, @unchecked Sendable {
         lock.withLock { self.handler = handler }
     }
 
-    func routes(from origin: Coordinate, to destination: Coordinate, departure: Date) async throws -> [RouteOption] {
+    func routes(from origin: Coordinate, to destination: Coordinate, departure: Date, preferences: RoutePreferences) async throws -> [RouteOption] {
         let handler = lock.withLock {
-            recordedCalls.append(Call(origin: origin, destination: destination, departure: departure))
+            recordedCalls.append(Call(origin: origin, destination: destination, departure: departure, preferences: preferences))
             return self.handler
         }
         return try handler(origin, destination, departure)
@@ -39,8 +40,16 @@ final class MockRouteProvider: RouteProvider, @unchecked Sendable {
 /// Nimmt Ansagen auf, statt sie zu sprechen.
 final class AnnouncementRecorder: SpeechAnnouncing {
     private(set) var texts: [String] = []
+    private(set) var prefetches: [[String]] = []
 
-    func announce(_ text: String) {
+    private(set) var urgencies: [AnnouncementUrgency] = []
+
+    func announce(_ text: String, urgency: AnnouncementUrgency) {
         texts.append(text)
+        urgencies.append(urgency)
+    }
+
+    func prefetch(_ texts: [String]) {
+        prefetches.append(texts)
     }
 }

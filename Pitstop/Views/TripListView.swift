@@ -3,21 +3,44 @@ import SwiftUI
 
 struct TripListView: View {
     @Environment(\.modelContext) private var modelContext
-    @Query(sort: \Trip.createdAt, order: .reverse) private var trips: [Trip]
+    @Query(filter: #Predicate<Trip> { !$0.isTemplate }, sort: \Trip.createdAt, order: .reverse) private var trips: [Trip]
+    @Query(filter: #Predicate<Trip> { $0.isTemplate }, sort: \Trip.name) private var templates: [Trip]
     @State private var path: [Trip] = []
+    @State private var isShowingSettings = false
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                ForEach(trips) { trip in
-                    NavigationLink(value: trip) {
-                        TripRow(trip: trip)
+                Section {
+                    ForEach(trips) { trip in
+                        NavigationLink(value: trip) {
+                            TripRow(trip: trip)
+                        }
+                        .contextMenu { tripActions(for: trip) }
+                    }
+                    .onDelete { delete(trips, at: $0) }
+                }
+
+                if !templates.isEmpty {
+                    Section("Vorlagen") {
+                        ForEach(templates) { template in
+                            NavigationLink(value: template) {
+                                TripRow(trip: template)
+                            }
+                            .swipeActions(edge: .leading) {
+                                Button("Trip erstellen", systemImage: "plus") {
+                                    open(template.duplicate(named: template.name, in: modelContext))
+                                }
+                                .tint(.accentColor)
+                            }
+                            .contextMenu { tripActions(for: template) }
+                        }
+                        .onDelete { delete(templates, at: $0) }
                     }
                 }
-                .onDelete(perform: deleteTrips)
             }
             .overlay {
-                if trips.isEmpty {
+                if trips.isEmpty && templates.isEmpty {
                     ContentUnavailableView {
                         Label("Noch keine Trips", systemImage: "car.rear.road.lane")
                     } description: {
@@ -30,26 +53,87 @@ struct TripListView: View {
             }
             .navigationTitle("Roadtrips")
             .navigationDestination(for: Trip.self) { trip in
-                TripDetailView(trip: trip)
+                TripDetailView(trip: trip, open: open)
             }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Neuer Trip", systemImage: "plus", action: addTrip)
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Einstellungen", systemImage: "gearshape") {
+                        isShowingSettings = true
+                    }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if templates.isEmpty {
+                        Button("Neuer Trip", systemImage: "plus", action: addTrip)
+                    } else {
+                        Menu("Neuer Trip", systemImage: "plus") {
+                            Button("Leerer Trip", systemImage: "doc", action: addTrip)
+                            Section("Aus Vorlage") {
+                                ForEach(templates) { template in
+                                    Button(template.name.isEmpty ? "Ohne Namen" : template.name) {
+                                        open(template.duplicate(named: template.name, in: modelContext))
+                                    }
+                                }
+                            }
+                        } primaryAction: {
+                            addTrip()
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $isShowingSettings) {
+                SettingsView()
             }
         }
     }
 
     private func addTrip() {
-        let trip = Trip(name: "Neuer Trip")
+        let settings = AppSettings.shared
+        let trip = Trip(name: "Neuer Trip", planningMode: settings.defaultPlanningMode, bufferMinutes: settings.defaultBufferMinutes)
         modelContext.insert(trip)
         path.append(trip)
     }
 
-    private func deleteTrips(at offsets: IndexSet) {
-        for index in offsets {
-            modelContext.delete(trips[index])
+    @ViewBuilder
+    private func tripActions(for trip: Trip) -> some View {
+        if trip.isTemplate {
+            Button("Trip erstellen", systemImage: "plus") {
+                open(trip.duplicate(named: trip.name, in: modelContext))
+            }
         }
+        ShareLink(item: TripSharing.text(name: trip.name, waypoints: trip.planRequest.waypoints, schedule: nil)) {
+            Label("Teilen", systemImage: "square.and.arrow.up")
+        }
+        Button("Duplizieren", systemImage: "plus.square.on.square") {
+            open(trip.duplicate(named: "\(trip.name) (Kopie)", asTemplate: trip.isTemplate, in: modelContext))
+        }
+        if trip.stops.count >= 2 {
+            Button("Rückfahrt erstellen", systemImage: "arrow.uturn.backward") {
+                open(trip.duplicate(named: "\(trip.name) – Rückfahrt", reversed: true, in: modelContext))
+            }
+        }
+        if !trip.isTemplate {
+            Button("Als Vorlage sichern", systemImage: "square.and.arrow.down.on.square") {
+                trip.duplicate(named: trip.name, asTemplate: true, in: modelContext)
+            }
+        }
+        Button("Löschen", systemImage: "trash", role: .destructive) {
+            delete(trip)
+        }
+    }
+
+    /// Ersetzt den Navigationspfad, damit eine neue Kopie nicht über dem Original liegt.
+    private func open(_ trip: Trip) {
+        path = [trip]
+    }
+
+    private func delete(_ list: [Trip], at offsets: IndexSet) {
+        offsets.map { list[$0] }.forEach(delete)
+    }
+
+    private func delete(_ trip: Trip) {
+        DepartureReminder.shared.cancel(for: trip)
+        modelContext.delete(trip)
+        DepartureReminder.shared.scheduleRefresh()
     }
 }
 
@@ -71,7 +155,10 @@ private struct TripRow: View {
         let route = [stops.first?.name, stops.count > 1 ? stops.last?.name : nil]
             .compactMap { $0 }
             .joined(separator: " → ")
-        let date = trip.referenceDate.formatted(date: .abbreviated, time: .shortened)
+        // Bei Vorlagen zählt nur die Uhrzeit.
+        let date = trip.isTemplate
+            ? trip.referenceDate.formatted(date: .omitted, time: .shortened)
+            : trip.referenceDate.formatted(date: .abbreviated, time: .shortened)
         return route.isEmpty ? date : "\(route) · \(date)"
     }
 }
