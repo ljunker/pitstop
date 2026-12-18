@@ -1,0 +1,440 @@
+{
+  "Pitstop/Assets.xcassets/AccentColor.colorset/Contents.json": {
+    "mtime": 1788315427.0,
+    "seen": 1797624842.6143,
+    "ast_hash": "55019f7265dde0a78318b0807f98e847",
+    "semantic_hash": "55019f7265dde0a78318b0807f98e847"
+  },
+  "Pitstop/Assets.xcassets/AppIcon.appiconset/Contents.json": {
+    "mtime": 1796603571.266913,
+    "seen": 1797624842.614304,
+    "ast_hash": "52471a3b419bf8f6dfa9fd7d792fb3a5",
+    "semantic_hash": "52471a3b419bf8f6dfa9fd7d792fb3a5"
+  },
+  "Pitstop/Assets.xcassets/Contents.json": {
+    "mtime": 1788315427.0,
+    "seen": 1797624842.614306,
+    "ast_hash": "9deb2ada1cc834bbebf8bbad9c8978a1",
+    "semantic_hash": "9deb2ada1cc834bbebf8bbad9c8978a1"
+  },
+  "Pitstop/CarPlay/CarPlayConnection.swift": {
+    "mtime": 1796736284.5428643,
+    "seen": 1797624842.6143072,
+    "ast_hash": "10d7e8003237cde2dcb74412b95c4bc8",
+    "semantic_hash": "10d7e8003237cde2dcb74412b95c4bc8"
+  },
+  "Pitstop/CarPlay/CarPlayDashboardSceneDelegate.swift": {
+    "mtime": 1796736284.5433214,
+    "seen": 1797624842.6143072,
+    "ast_hash": "7e1d6369bc5da03d2f821535bcf7d61b",
+    "semantic_hash": "7e1d6369bc5da03d2f821535bcf7d61b"
+  },
+  "Pitstop/CarPlay/CarPlayGuidance.swift": {
+    "mtime": 1796736284.5469434,
+    "seen": 1797624842.614308,
+    "ast_hash": "c7e5c753f6f087d0c825aa752247639a",
+    "semantic_hash": "c7e5c753f6f087d0c825aa752247639a"
+  },
+  "Pitstop/CarPlay/CarPlayMapViewController.swift": {
+    "mtime": 1796736284.5479727,
+    "seen": 1797624842.614309,
+    "ast_hash": "9b46cc4f570964f10cf01759f8421200",
+    "semantic_hash": "9b46cc4f570964f10cf01759f8421200"
+  },
+  "Pitstop/CarPlay/CarPlayNavigationCoordinator.swift": {
+    "mtime": 1796766542.9564621,
+    "seen": 1797624842.614309,
+    "ast_hash": "75c5a07dec5c38dc850a31af5f9922df",
+    "semantic_hash": "75c5a07dec5c38dc850a31af5f9922df"
+  },
+  "Pitstop/CarPlay/CarPlaySceneDelegate.swift": {
+    "mtime": 1796736284.5490837,
+    "seen": 1797624842.6143098,
+    "ast_hash": "988e6910b716efced04a7c08d2929692",
+    "semantic_hash": "988e6910b716efced04a7c08d2929692"
+  },
+  "Pitstop/Models/FavoritePlace.swift": {
+    "mtime": 1796603327.154623,
+    "seen": 1797624842.6143098,
+    "ast_hash": "2e1774567733a004ba0858df939a2b16",
+    "semantic_hash": "2e1774567733a004ba0858df939a2b16"
+  },
+  "Pitstop/Models/PlanningMode.swift": {
+    "mtime": 1796601312.693835,
+    "seen": 1797624842.614311,
+    "ast_hash": "cbf63f3777b29fae37af971995b8ae42",
+    "semantic_hash": "cbf63f3777b29fae37af971995b8ae42"
+  },
+  "Pitstop/Models/Stop.swift": {
+    "mtime": 1796736284.5507684,
+    "seen": 1797624842.614312,
+    "ast_hash": "f7524da30007c45d579bec236626ff85",
+    "semantic_hash": "f7524da30007c45d579bec236626ff85"
+  },
+  "Pitstop/Models/Trip.swift": {
+    "mtime": 1796766602.2517736,
+    "seen": 1797624842.614312,
+    "ast_hash": "f4d0357fb176f7cf37e3a9e7ad1d5482",
+    "semantic_hash": "f4d0357fb176f7cf37e3a9e7ad1d5482"
+  },
+  "Pitstop/MyApp.swift": {
+    "mtime": 1796766687.451597,
+    "seen": 1797624842.614313,
+    "ast_hash": "fb5cfe937f095800bfe846a3c3d634ef",
+    "semantic_hash": "fb5cfe937f095800bfe846a3c3d634ef"
+  },
+  "Pitstop/Services/AppSettings.swift": {
+    "mtime": 1797607078.620387,
+    "seen": 1797624842.614314,
+    "ast_hash": "f61925f8f1caf37be318a0c9f53d3e60",
+    "semantic_hash": "f61925f8f1caf37be318a0c9f53d3e60"
+  },
+  "Pitstop/Services/BackseatDriver.swift": {
+    "mtime": 1797606062.213095,
+    "seen": 1797624842.614314,
+    "ast_hash": "1eaaeea41242871849db90df2120c4b3",
+    "semantic_hash": "1eaaeea41242871849db90df2120c4b3"
+  },
+  "Pitstop/Services/BackseatRemarks.swift": {
+    "mtime": 1797606956.1028883,
+    "seen": 1797624842.614315,
+    "ast_hash": "7c4be9141588450d43257f3fbfe4aac5",
+    "semantic_hash": "7c4be9141588450d43257f3fbfe4aac5"
+  },
+  "Pitstop/Services/DepartureReminder.swift": {
+    "mtime": 1796766687.3748868,
+    "seen": 1797624842.614315,
+    "ast_hash": "9e46144cd53452360704575825cd9d32",
+    "semantic_hash": "9e46144cd53452360704575825cd9d32"
+  },
+  "Pitstop/Services/LocationService.swift": {
+    "mtime": 1796736284.5537195,
+    "seen": 1797624842.614316,
+    "ast_hash": "f5650447428ee95637ba6d2d8f4d08e1",
+    "semantic_hash": "f5650447428ee95637ba6d2d8f4d08e1"
+  },
+  "Pitstop/Services/MapKitTravelTimeProvider.swift": {
+    "mtime": 1796736284.5543365,
+    "seen": 1797624842.614317,
+    "ast_hash": "a439ea5621329a166db1f8d105424ade",
+    "semantic_hash": "a439ea5621329a166db1f8d105424ade"
+  },
+  "Pitstop/Services/ModelDownloader.swift": {
+    "mtime": 1797586421.0113692,
+    "seen": 1797624842.614317,
+    "ast_hash": "7520154d6bb763d72cf4e1b4dc92ee54",
+    "semantic_hash": "7520154d6bb763d72cf4e1b4dc92ee54"
+  },
+  "Pitstop/Services/NavigationService.swift": {
+    "mtime": 1796601990.4952726,
+    "seen": 1797624842.6143181,
+    "ast_hash": "f5c76fc7af87e4bb0f513b91eab424d4",
+    "semantic_hash": "f5c76fc7af87e4bb0f513b91eab424d4"
+  },
+  "Pitstop/Services/NavigationSession.swift": {
+    "mtime": 1797607091.9388022,
+    "seen": 1797624842.614319,
+    "ast_hash": "1d8d0414a99f59177d6a98486656e848",
+    "semantic_hash": "1d8d0414a99f59177d6a98486656e848"
+  },
+  "Pitstop/Services/NeuralSpeechEngine.swift": {
+    "mtime": 1797592212.7997992,
+    "seen": 1797624842.614319,
+    "ast_hash": "b71f9ea9ac6d30b21c9bf32656b95015",
+    "semantic_hash": "b71f9ea9ac6d30b21c9bf32656b95015"
+  },
+  "Pitstop/Services/NeuralVoice.swift": {
+    "mtime": 1797592212.7981203,
+    "seen": 1797624842.61432,
+    "ast_hash": "f84960e9e969537c73c10ec74151f533",
+    "semantic_hash": "f84960e9e969537c73c10ec74151f533"
+  },
+  "Pitstop/Services/NeuralVoiceStore.swift": {
+    "mtime": 1797592225.307635,
+    "seen": 1797624842.61432,
+    "ast_hash": "c96856de604402fd3c917ec06f4c2e22",
+    "semantic_hash": "c96856de604402fd3c917ec06f4c2e22"
+  },
+  "Pitstop/Services/RouteOptimizer.swift": {
+    "mtime": 1796766620.5958705,
+    "seen": 1797624842.614321,
+    "ast_hash": "5af485cd9ae7b8253ab43cc2a7c14a1c",
+    "semantic_hash": "5af485cd9ae7b8253ab43cc2a7c14a1c"
+  },
+  "Pitstop/Services/RouteProvider.swift": {
+    "mtime": 1796736284.5560315,
+    "seen": 1797624842.614321,
+    "ast_hash": "9214eb2855b7a51623eb229d45903f52",
+    "semantic_hash": "9214eb2855b7a51623eb229d45903f52"
+  },
+  "Pitstop/Services/RouteTracker.swift": {
+    "mtime": 1796664382.1418324,
+    "seen": 1797624842.614322,
+    "ast_hash": "4ab6ca3ae5cef4b0c67d9bb590239f34",
+    "semantic_hash": "4ab6ca3ae5cef4b0c67d9bb590239f34"
+  },
+  "Pitstop/Services/RoutingError.swift": {
+    "mtime": 1796601890.7567282,
+    "seen": 1797624842.614323,
+    "ast_hash": "30706bc99b63010157b97bbd87c93c22",
+    "semantic_hash": "30706bc99b63010157b97bbd87c93c22"
+  },
+  "Pitstop/Services/ScheduleCalculator.swift": {
+    "mtime": 1796736284.5567896,
+    "seen": 1797624842.614323,
+    "ast_hash": "d79f804711120db5362d720a15515cd2",
+    "semantic_hash": "d79f804711120db5362d720a15515cd2"
+  },
+  "Pitstop/Services/SpeechOutput.swift": {
+    "mtime": 1797601856.9520955,
+    "seen": 1797624842.6143239,
+    "ast_hash": "f74f3ad003b212c09057a7c153cd80dd",
+    "semantic_hash": "f74f3ad003b212c09057a7c153cd80dd"
+  },
+  "Pitstop/Services/TravelTimeProvider.swift": {
+    "mtime": 1796736284.5574458,
+    "seen": 1797624842.6143239,
+    "ast_hash": "aececffc493f2494389c10d943c1b04c",
+    "semantic_hash": "aececffc493f2494389c10d943c1b04c"
+  },
+  "Pitstop/Services/TripArchive.swift": {
+    "mtime": 1796825009.3286004,
+    "seen": 1797624842.614325,
+    "ast_hash": "968ebc67ed1527a7b4c94d6ee84d56dd",
+    "semantic_hash": "968ebc67ed1527a7b4c94d6ee84d56dd"
+  },
+  "Pitstop/Services/TripSharing.swift": {
+    "mtime": 1796766634.8389802,
+    "seen": 1797624842.614325,
+    "ast_hash": "6bdf82fd7de6412dd04961030855eac3",
+    "semantic_hash": "6bdf82fd7de6412dd04961030855eac3"
+  },
+  "Pitstop/Services/VoiceGuidance.swift": {
+    "mtime": 1797601833.3733332,
+    "seen": 1797624842.614326,
+    "ast_hash": "85c3847f0b5be429da28300f9217882d",
+    "semantic_hash": "85c3847f0b5be429da28300f9217882d"
+  },
+  "Pitstop/ViewModels/LiveNavigationViewModel.swift": {
+    "mtime": 1797607061.1400967,
+    "seen": 1797624842.614327,
+    "ast_hash": "63559833cadb3e40cf86c313426bf4d6",
+    "semantic_hash": "63559833cadb3e40cf86c313426bf4d6"
+  },
+  "Pitstop/ViewModels/LocationSearchViewModel.swift": {
+    "mtime": 1796601354.1472256,
+    "seen": 1797624842.614327,
+    "ast_hash": "14cfa9f0f001da4719c6106b1de7b303",
+    "semantic_hash": "14cfa9f0f001da4719c6106b1de7b303"
+  },
+  "Pitstop/ViewModels/TripPlannerViewModel.swift": {
+    "mtime": 1796736284.5593858,
+    "seen": 1797624842.6143281,
+    "ast_hash": "29dc254c22d506c00e34cedafd2eb70a",
+    "semantic_hash": "29dc254c22d506c00e34cedafd2eb70a"
+  },
+  "Pitstop/Views/Formatting.swift": {
+    "mtime": 1796601370.0107374,
+    "seen": 1797624842.6143281,
+    "ast_hash": "bfa072a6fb6b06e228f380030edaae12",
+    "semantic_hash": "bfa072a6fb6b06e228f380030edaae12"
+  },
+  "Pitstop/Views/LiveNavigationView.swift": {
+    "mtime": 1796766749.6666405,
+    "seen": 1797624842.614329,
+    "ast_hash": "359fb6323873f7a2954f2788a9a5537b",
+    "semantic_hash": "359fb6323873f7a2954f2788a9a5537b"
+  },
+  "Pitstop/Views/LocationSearchView.swift": {
+    "mtime": 1796736284.5607924,
+    "seen": 1797624842.614329,
+    "ast_hash": "9983a343d19978ac4e95c7b1134714db",
+    "semantic_hash": "9983a343d19978ac4e95c7b1134714db"
+  },
+  "Pitstop/Views/NameAlert.swift": {
+    "mtime": 1796736284.5613482,
+    "seen": 1797624842.61433,
+    "ast_hash": "33c99ec13a270cdf12ae5ab638cc39d6",
+    "semantic_hash": "33c99ec13a270cdf12ae5ab638cc39d6"
+  },
+  "Pitstop/Views/RouteChoiceView.swift": {
+    "mtime": 1796640463.1302836,
+    "seen": 1797624842.6143308,
+    "ast_hash": "4cfee8f09393e5235201a5d201298b41",
+    "semantic_hash": "4cfee8f09393e5235201a5d201298b41"
+  },
+  "Pitstop/Views/ScheduleTimelineView.swift": {
+    "mtime": 1796601936.8740933,
+    "seen": 1797624842.6143308,
+    "ast_hash": "0d40fd2937b6829719a8d92fa565e37a",
+    "semantic_hash": "0d40fd2937b6829719a8d92fa565e37a"
+  },
+  "Pitstop/Views/Settings/DeveloperSettingsView.swift": {
+    "mtime": 1797607287.84841,
+    "seen": 1797624842.614332,
+    "ast_hash": "13953b06f8de35e13a9be4ddd426637c",
+    "semantic_hash": "13953b06f8de35e13a9be4ddd426637c"
+  },
+  "Pitstop/Views/Settings/FavoritesView.swift": {
+    "mtime": 1796736284.5623167,
+    "seen": 1797624842.614333,
+    "ast_hash": "70373ae58305f81fe16a19bbae739c9f",
+    "semantic_hash": "70373ae58305f81fe16a19bbae739c9f"
+  },
+  "Pitstop/Views/Settings/LocationAccessRow.swift": {
+    "mtime": 1796736284.5626643,
+    "seen": 1797624842.614333,
+    "ast_hash": "c3c7b3cd19573f7260998c190d8ed1db",
+    "semantic_hash": "c3c7b3cd19573f7260998c190d8ed1db"
+  },
+  "Pitstop/Views/Settings/MapSettingsView.swift": {
+    "mtime": 1796736284.5629838,
+    "seen": 1797624842.6143339,
+    "ast_hash": "189bd6a8774348f5c3543626237b4adf",
+    "semantic_hash": "189bd6a8774348f5c3543626237b4adf"
+  },
+  "Pitstop/Views/Settings/NavigationSettingsView.swift": {
+    "mtime": 1797607270.1245966,
+    "seen": 1797624842.6143339,
+    "ast_hash": "24a308c9414784592e3faa6fbe3ab75d",
+    "semantic_hash": "24a308c9414784592e3faa6fbe3ab75d"
+  },
+  "Pitstop/Views/Settings/PlanningSettingsView.swift": {
+    "mtime": 1796766682.173496,
+    "seen": 1797624842.614335,
+    "ast_hash": "2f6766ba65773d2397321e4e377ebb11",
+    "semantic_hash": "2f6766ba65773d2397321e4e377ebb11"
+  },
+  "Pitstop/Views/Settings/PrivacyView.swift": {
+    "mtime": 1797592212.801625,
+    "seen": 1797624842.614335,
+    "ast_hash": "504c4e2cda66aa8cf2cd6be67e544a34",
+    "semantic_hash": "504c4e2cda66aa8cf2cd6be67e544a34"
+  },
+  "Pitstop/Views/Settings/SettingsView.swift": {
+    "mtime": 1796825009.3294237,
+    "seen": 1797624842.614336,
+    "ast_hash": "523541bd3eb6930ae9881975a1cabc12",
+    "semantic_hash": "523541bd3eb6930ae9881975a1cabc12"
+  },
+  "Pitstop/Views/StopRowView.swift": {
+    "mtime": 1796736284.5670226,
+    "seen": 1797624842.614336,
+    "ast_hash": "d2bb30664979facdd39470728a249fbe",
+    "semantic_hash": "d2bb30664979facdd39470728a249fbe"
+  },
+  "Pitstop/Views/TripDetailView.swift": {
+    "mtime": 1796766749.665833,
+    "seen": 1797624842.614337,
+    "ast_hash": "8b2e14325d0a5ac6cb165316555fc968",
+    "semantic_hash": "8b2e14325d0a5ac6cb165316555fc968"
+  },
+  "Pitstop/Views/TripListView.swift": {
+    "mtime": 1796766741.5058076,
+    "seen": 1797624842.6143382,
+    "ast_hash": "fe5cba4ebb39d29c417f22112c0682cf",
+    "semantic_hash": "fe5cba4ebb39d29c417f22112c0682cf"
+  },
+  "Pitstop/Views/TripMapView.swift": {
+    "mtime": 1796736284.5699008,
+    "seen": 1797624842.6143382,
+    "ast_hash": "070704710195214fd3b49b700a68fd26",
+    "semantic_hash": "070704710195214fd3b49b700a68fd26"
+  },
+  "PitstopTests/BackseatDriverTests.swift": {
+    "mtime": 1797606125.2003798,
+    "seen": 1797624842.614339,
+    "ast_hash": "fb95426105db153bd80a5ff7a95f9d8c",
+    "semantic_hash": "fb95426105db153bd80a5ff7a95f9d8c"
+  },
+  "PitstopTests/BackseatRemarksTests.swift": {
+    "mtime": 1797606947.8791099,
+    "seen": 1797624842.614339,
+    "ast_hash": "c016abecac652b5efb8cda4bdfae3289",
+    "semantic_hash": "c016abecac652b5efb8cda4bdfae3289"
+  },
+  "PitstopTests/BackseatVoiceTests.swift": {
+    "mtime": 1797605876.3114696,
+    "seen": 1797624842.61434,
+    "ast_hash": "166b359538897c5c86904c9540678ae5",
+    "semantic_hash": "166b359538897c5c86904c9540678ae5"
+  },
+  "PitstopTests/CarPlayGuidanceTests.swift": {
+    "mtime": 1796736284.570424,
+    "seen": 1797624842.614341,
+    "ast_hash": "301755404a49af644023ab89de3f87e3",
+    "semantic_hash": "301755404a49af644023ab89de3f87e3"
+  },
+  "PitstopTests/LiveNavigationTests.swift": {
+    "mtime": 1797607306.5277963,
+    "seen": 1797624842.614341,
+    "ast_hash": "56afc668c83fece5882a6e98acc29269",
+    "semantic_hash": "56afc668c83fece5882a6e98acc29269"
+  },
+  "PitstopTests/MockRouteProvider.swift": {
+    "mtime": 1797601866.0234237,
+    "seen": 1797624842.614342,
+    "ast_hash": "ab254947cbc47d238f89bd730247ae87",
+    "semantic_hash": "ab254947cbc47d238f89bd730247ae87"
+  },
+  "PitstopTests/MockTravelTimeProvider.swift": {
+    "mtime": 1796736284.5739195,
+    "seen": 1797624842.614342,
+    "ast_hash": "f7a10bfd023af3446ecdac6285ea0cc5",
+    "semantic_hash": "f7a10bfd023af3446ecdac6285ea0cc5"
+  },
+  "PitstopTests/NeuralVoiceTests.swift": {
+    "mtime": 1797592225.3626635,
+    "seen": 1797624842.614343,
+    "ast_hash": "b847698b0b11ad109265dc9116a39ae8",
+    "semantic_hash": "b847698b0b11ad109265dc9116a39ae8"
+  },
+  "PitstopTests/ScheduleCalculatorTests.swift": {
+    "mtime": 1796601899.0709047,
+    "seen": 1797624842.614343,
+    "ast_hash": "5b2b750d2369fd4b4613eda70f133437",
+    "semantic_hash": "5b2b750d2369fd4b4613eda70f133437"
+  },
+  "PitstopTests/SettingsTests.swift": {
+    "mtime": 1797607226.3962688,
+    "seen": 1797624842.614344,
+    "ast_hash": "60f6c8eb5e8a9006e042acb38139bc5d",
+    "semantic_hash": "60f6c8eb5e8a9006e042acb38139bc5d"
+  },
+  "PitstopTests/TripToolsTests.swift": {
+    "mtime": 1796825035.6558304,
+    "seen": 1797624842.614344,
+    "ast_hash": "786280d12aa2880e08eacf0b5399901a",
+    "semantic_hash": "786280d12aa2880e08eacf0b5399901a"
+  },
+  "Scripts/generate_voice_manifest.py": {
+    "mtime": 1797585673.2149699,
+    "seen": 1797624842.614345,
+    "ast_hash": "1bebdb5ee29da5f8813be52c3c2b352c",
+    "semantic_hash": "1bebdb5ee29da5f8813be52c3c2b352c"
+  },
+  "README.md": {
+    "mtime": 1796825009.3299642,
+    "seen": 1797624842.614346,
+    "ast_hash": "a5709ba82bea30595f2f8e9ed0f55c8c",
+    "semantic_hash": "a5709ba82bea30595f2f8e9ed0f55c8c"
+  },
+  "Pitstop/Assets.xcassets/AppIcon.appiconset/AppIcon-dark.png": {
+    "mtime": 1796603571.256805,
+    "seen": 1797624842.614346,
+    "ast_hash": "df4638fc42529a43f04f0e5c5d0b230b",
+    "semantic_hash": "df4638fc42529a43f04f0e5c5d0b230b"
+  },
+  "Pitstop/Assets.xcassets/AppIcon.appiconset/AppIcon-light.png": {
+    "mtime": 1796603571.2592814,
+    "seen": 1797624842.614347,
+    "ast_hash": "0ed6bba9579c656d6911f1c1e0139c6d",
+    "semantic_hash": "0ed6bba9579c656d6911f1c1e0139c6d"
+  },
+  "Pitstop/Assets.xcassets/AppIcon.appiconset/AppIcon-tinted.png": {
+    "mtime": 1796603571.261251,
+    "seen": 1797624842.614347,
+    "ast_hash": "5ea7ee39ded68481ccafd317503ffa22",
+    "semantic_hash": "5ea7ee39ded68481ccafd317503ffa22"
+  }
+}
