@@ -50,6 +50,8 @@ final class LiveNavigationViewModel {
     @ObservationIgnored private var lastRouteRequest: Date?
     @ObservationIgnored private var isRequestingRoute = false
     @ObservationIgnored private var lastAnnouncement: (instruction: String, stage: Int)?
+    /// Route und Manöver, für die zuletzt Ansagen vorab gerendert wurden.
+    @ObservationIgnored private var lastPrefetch: (routeID: RouteOption.ID, stepIndex: Int)?
     @ObservationIgnored private var dismissedRouteNames: Set<String> = []
 
     /// Abstand der Verkehrs-Refreshs während der Fahrt.
@@ -175,6 +177,7 @@ final class LiveNavigationViewModel {
             routeOptions = options
             selectedRouteID = options.first?.id
             phase = .choosingRoute
+            prefetchRouteStart(options.first)
         } catch is CancellationError {
             return
         } catch {
@@ -221,7 +224,9 @@ final class LiveNavigationViewModel {
             arrive()
             return
         }
+        // Erst ansagen, dann vorab rendern: Eine fällige Ansage bekommt den Renderer zuerst.
         announceIfNeeded(progress, speed: fix.speed)
+        prefetchUpcomingAnnouncements()
 
         guard !isRequestingRoute else { return }
         let sinceLastRequest = lastRouteRequest.map { now().timeIntervalSince($0) } ?? .infinity
@@ -341,9 +346,48 @@ final class LiveNavigationViewModel {
         lastAnnouncement = (step.instructions, stage)
 
         switch stage {
-        case 3: announcer?.announce(step.instructions)
-        default: announcer?.announce("In \(Self.spokenDistance(distance)): \(step.instructions)")
+        case 3: announcer?.announce(step.instructions, urgency: .immediate)
+        default: announcer?.announce("In \(Self.spokenDistance(distance)): \(step.instructions)", urgency: .normal)
         }
+    }
+
+    /// Feste Sätze, die jederzeit kommen können und deshalb ebenfalls vorab gerendert werden.
+    nonisolated static let standingAnnouncements = ["Route wird neu berechnet.", "Schnellere Route übernommen."]
+
+    /// Meldet bei jedem neuen Manöver die noch kommenden Ansagen des aktuellen und des nächsten
+    /// Manövers, damit sie ohne Render-Verzögerung kommen. Läuft nach `announceIfNeeded`, damit
+    /// eine sofort fällige Ansage den Renderer zuerst bekommt; deren Stufe wird ausgelassen.
+    private func prefetchUpcomingAnnouncements() {
+        guard let route = activeRoute, let index = progress?.maneuverStepIndex else { return }
+        if let lastPrefetch, lastPrefetch.routeID == route.id, lastPrefetch.stepIndex == index { return }
+        lastPrefetch = (route.id, index)
+        let upcoming = route.steps.indices.filter { $0 >= index }.prefix(2).map { route.steps[$0].instructions }
+        var texts: [String] = []
+        for (offset, instruction) in upcoming.enumerated() where !instruction.isEmpty {
+            var announced = 0
+            if offset == 0, let lastAnnouncement, lastAnnouncement.instruction == instruction {
+                announced = lastAnnouncement.stage
+            }
+            texts += Self.announcementTexts(for: instruction, after: announced)
+        }
+        announcer?.prefetch(texts + Self.standingAnnouncements)
+    }
+
+    /// Während der Routenwahl: Startsatz und erste Manöver der vorausgewählten Route.
+    private func prefetchRouteStart(_ route: RouteOption?) {
+        let instructions = route?.steps.map(\.instructions).filter { !$0.isEmpty }.prefix(2) ?? []
+        announcer?.prefetch(["Route zu \(targetWaypoint.name) gestartet."] + instructions.flatMap { Self.announcementTexts(for: $0) })
+    }
+
+    /// Texte der Ansagestufen nach `stage` in zeitlicher Reihenfolge (1 km, 300 m, jetzt), mit
+    /// dem Abstand, der beim Erreichen der Stufe gesprochen wird.
+    nonisolated static func announcementTexts(for instruction: String, after stage: Int = 0) -> [String] {
+        let all = [
+            "In \(spokenDistance(1000)): \(instruction)",
+            "In \(spokenDistance(300)): \(instruction)",
+            instruction,
+        ]
+        return Array(all.dropFirst(min(max(stage, 0), all.count)))
     }
 
     /// Tatsächlicher Abstand, gerundet wie gesprochen (unter 1 km auf 50 m, darüber auf 100 m).

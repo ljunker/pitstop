@@ -19,6 +19,8 @@ struct AppSettingsTests {
         #expect(settings.routePreferences == RoutePreferences())
         #expect(settings.voiceEnabled)
         #expect(settings.audioMixMode == .duck)
+        #expect(settings.prefersNeuralVoice)
+        #expect(settings.neuralVoice == .martin)
         #expect(settings.fasterRoutePolicy == .threeMinutes)
         #expect(settings.defaultPlanningMode == .departure)
         #expect(settings.defaultBufferMinutes == 0)
@@ -37,6 +39,8 @@ struct AppSettingsTests {
         settings.avoidTolls = true
         settings.voiceEnabled = false
         settings.audioMixMode = .interrupt
+        settings.prefersNeuralVoice = false
+        settings.neuralVoice = .victoria
         settings.fasterRoutePolicy = .automatic
         settings.defaultPlanningMode = .arrival
         settings.defaultBufferMinutes = 15
@@ -49,6 +53,8 @@ struct AppSettingsTests {
         #expect(reloaded.routePreferences == RoutePreferences(avoidTolls: true, avoidHighways: false))
         #expect(!reloaded.voiceEnabled)
         #expect(reloaded.audioMixMode == .interrupt)
+        #expect(!reloaded.prefersNeuralVoice)
+        #expect(reloaded.neuralVoice == .victoria)
         #expect(reloaded.fasterRoutePolicy == .automatic)
         #expect(reloaded.defaultPlanningMode == .arrival)
         #expect(reloaded.defaultBufferMinutes == 15)

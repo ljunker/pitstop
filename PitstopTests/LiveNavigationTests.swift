@@ -370,6 +370,62 @@ struct LiveNavigationViewModelTests {
         ])
     }
 
+    @Test("Bei jedem neuen Manöver werden die Ansagen des aktuellen und nächsten Manövers vorab gerendert")
+    func prefetchesUpcomingAnnouncements() async {
+        let clock = TestClock(time(8))
+        let path = line(origin, point(2000), segments: 20)
+        let provider = MockRouteProvider { _, _, _ in
+            [RouteOption(
+                name: "Teststraße", travelTime: 20 * 60, distance: 2000, path: path,
+                steps: [
+                    RouteStep(instructions: "", distance: 0, path: [origin]),
+                    RouteStep(instructions: "Rechts abbiegen", distance: 1500, path: Array(path[...15])),
+                    RouteStep(instructions: "Das Ziel befindet sich rechts", distance: 500, path: Array(path[15...])),
+                ]
+            )]
+        }
+        let recorder = AnnouncementRecorder()
+        let navigation = makeNavigation(provider: provider, clock: clock)
+        navigation.announcer = recorder
+        await navigation.handle(fix(origin))
+        await navigation.startGuidance()
+
+        // Schon während der Routenwahl: Startsatz und erste Manöver.
+        let maneuvers = [
+            "In einem Kilometer: Rechts abbiegen",
+            "In 300 Metern: Rechts abbiegen",
+            "Rechts abbiegen",
+            "In einem Kilometer: Das Ziel befindet sich rechts",
+            "In 300 Metern: Das Ziel befindet sich rechts",
+            "Das Ziel befindet sich rechts",
+        ]
+        #expect(recorder.prefetches.first == ["Route zu Ziel gestartet."] + maneuvers)
+
+        for meters in [400.0, 520, 650, 1200, 1480, 1490] {
+            await navigation.handle(fix(point(meters)))
+        }
+        // Erstes Update auf der Route: alle Stufen, in zeitlicher Reihenfolge. Danach gleiches
+        // Manöver, also kein erneuter Prefetch.
+        #expect(recorder.prefetches.count == 2)
+        #expect(recorder.prefetches.last == maneuvers + LiveNavigationViewModel.standingAnnouncements)
+        // Alle gesprochenen Texte lagen vorab gerendert bereit.
+        let prefetched = Set(recorder.prefetches.flatMap { $0 })
+        #expect(Set(recorder.texts).isSubset(of: prefetched))
+        // Nur „jetzt abbiegen“ ist dringend.
+        #expect(recorder.urgencies.last == .immediate)
+        #expect(recorder.urgencies.dropLast().allSatisfy { $0 == .normal })
+
+        // Neues Manöver 400 m vor dem Ziel: Stufe 1 wird sofort angesagt, vorab gerendert
+        // werden nur noch die folgenden Stufen.
+        await navigation.handle(fix(point(1600)))
+        #expect(recorder.texts.last == "In 400 Metern: Das Ziel befindet sich rechts")
+        #expect(recorder.prefetches.count == 3)
+        #expect(recorder.prefetches.last == [
+            "In 300 Metern: Das Ziel befindet sich rechts",
+            "Das Ziel befindet sich rechts",
+        ] + LiveNavigationViewModel.standingAnnouncements)
+    }
+
     @Test("Ankunft an einem Zwischenstopp, Weiterfahrt und Ziel")
     func arrivesAndContinues() async {
         let clock = TestClock(time(8))

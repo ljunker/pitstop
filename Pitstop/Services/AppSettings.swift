@@ -68,6 +68,9 @@ final class AppSettings {
     var avoidHighways: Bool { didSet { defaults.set(avoidHighways, forKey: Key.avoidHighways) } }
     var voiceEnabled: Bool { didSet { defaults.set(voiceEnabled, forKey: Key.voiceEnabled) } }
     var audioMixMode: AudioMixMode { didSet { defaults.set(audioMixMode.rawValue, forKey: Key.audioMixMode) } }
+    /// Natürliche Neural-Stimme verwenden, sofern geladen. Sonst spricht die Systemstimme.
+    var prefersNeuralVoice: Bool { didSet { defaults.set(prefersNeuralVoice, forKey: Key.prefersNeuralVoice) } }
+    var neuralVoice: NeuralVoice { didSet { defaults.set(neuralVoice.rawValue, forKey: Key.neuralVoice) } }
     var fasterRoutePolicy: FasterRoutePolicy { didSet { defaults.set(fasterRoutePolicy.rawValue, forKey: Key.fasterRoutePolicy) } }
 
     // MARK: Planung
@@ -95,6 +98,8 @@ final class AppSettings {
         avoidHighways = defaults.bool(forKey: Key.avoidHighways)
         voiceEnabled = defaults.object(forKey: Key.voiceEnabled) as? Bool ?? true
         audioMixMode = defaults.string(forKey: Key.audioMixMode).flatMap(AudioMixMode.init) ?? .duck
+        prefersNeuralVoice = defaults.object(forKey: Key.prefersNeuralVoice) as? Bool ?? true
+        neuralVoice = defaults.string(forKey: Key.neuralVoice).flatMap(NeuralVoice.init) ?? .martin
         fasterRoutePolicy = defaults.string(forKey: Key.fasterRoutePolicy).flatMap(FasterRoutePolicy.init) ?? .threeMinutes
         defaultPlanningMode = defaults.string(forKey: Key.defaultPlanningMode).flatMap(PlanningMode.init) ?? .departure
         defaultBufferMinutes = defaults.object(forKey: Key.defaultBufferMinutes) as? Int ?? 0
@@ -115,6 +120,8 @@ final class AppSettings {
         static let avoidHighways = "avoidHighways"
         static let voiceEnabled = "voiceEnabled"
         static let audioMixMode = "audioMixMode"
+        static let prefersNeuralVoice = "prefersNeuralVoice"
+        static let neuralVoice = "neuralVoice"
         static let fasterRoutePolicy = "fasterRoutePolicy"
         static let defaultPlanningMode = "defaultPlanningMode"
         static let defaultBufferMinutes = "defaultBufferMinutes"

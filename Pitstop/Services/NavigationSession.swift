@@ -1,4 +1,6 @@
+import AVFoundation
 import Observation
+import os
 
 /// Die laufende Live-Navigation, geteilt zwischen iPhone und CarPlay.
 ///
@@ -8,6 +10,7 @@ import Observation
 @Observable
 final class NavigationSession {
     static let shared = NavigationSession()
+    private static let log = Logger(subsystem: "de.kryptikk.Pitstop", category: "NavigationSession")
 
     private(set) var navigation: LiveNavigationViewModel?
     let location = LocationService()
@@ -40,12 +43,34 @@ final class NavigationSession {
         navigation.rerouteSpacing = settings.rerouteSpacing
         voice.isMuted = !settings.voiceEnabled
         voice.mixMode = settings.audioMixMode
+        prepareNeuralVoice(settings)
+    }
+
+    /// Lädt die Neural-Stimme im Hintergrund, falls gewünscht, installiert und die Gerätesprache
+    /// Deutsch ist (MapKit liefert Anweisungen in der Gerätesprache). Ansagen warten nicht darauf.
+    private func prepareNeuralVoice(_ settings: AppSettings) {
+        let neural = settings.neuralVoice
+        let language = AVSpeechSynthesisVoice.currentLanguageCode()
+        guard settings.prefersNeuralVoice else {
+            Self.log.debug("Neural-Stimme aus: in den Einstellungen deaktiviert")
+            return
+        }
+        guard language.hasPrefix("de") else {
+            Self.log.debug("Neural-Stimme aus: Gerätesprache \(language, privacy: .public) ist nicht Deutsch")
+            return
+        }
+        guard let directory = NeuralVoiceStore.shared.installedDirectory(for: neural) else {
+            Self.log.debug("Neural-Stimme aus: \(neural.rawValue, privacy: .public) ist nicht installiert")
+            return
+        }
+        Task { await voice.prepare(voice: neural, directory: directory) }
     }
 
     func end() {
         guard navigation != nil else { return }
         location.onFix = nil
         location.stop()
+        voice.release()
         navigation = nil
     }
 }

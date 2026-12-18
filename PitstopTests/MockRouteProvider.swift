@@ -40,8 +40,16 @@ final class MockRouteProvider: RouteProvider, @unchecked Sendable {
 /// Nimmt Ansagen auf, statt sie zu sprechen.
 final class AnnouncementRecorder: SpeechAnnouncing {
     private(set) var texts: [String] = []
+    private(set) var prefetches: [[String]] = []
 
-    func announce(_ text: String) {
+    private(set) var urgencies: [AnnouncementUrgency] = []
+
+    func announce(_ text: String, urgency: AnnouncementUrgency) {
         texts.append(text)
+        urgencies.append(urgency)
+    }
+
+    func prefetch(_ texts: [String]) {
+        prefetches.append(texts)
     }
 }
