@@ -39,17 +39,47 @@ final class MockRouteProvider: RouteProvider, @unchecked Sendable {
 
 /// Nimmt Ansagen auf, statt sie zu sprechen.
 final class AnnouncementRecorder: SpeechAnnouncing {
+    enum Entry: Equatable {
+        case announcement(String)
+        case remark(String)
+    }
+
     private(set) var texts: [String] = []
     private(set) var prefetches: [[String]] = []
 
     private(set) var urgencies: [AnnouncementUrgency] = []
+    /// Angenommene Bemerkungen.
+    private(set) var remarks: [String] = []
+    /// Ansagen und Bemerkungen in der Reihenfolge ihres Eingangs.
+    private(set) var log: [Entry] = []
+    private(set) var remarkPrefetches: [(texts: [String], reserved: String?)] = []
+    /// Simuliert, ob Bemerkungen gerade spielbar sind (Cache-Treffer, Neural-Stimme bereit).
+    var acceptsRemarks = true
+    /// Abgelehnte Zustellversuche.
+    private(set) var rejectedRemarks: [String] = []
 
     func announce(_ text: String, urgency: AnnouncementUrgency) {
         texts.append(text)
         urgencies.append(urgency)
+        log.append(.announcement(text))
     }
 
     func prefetch(_ texts: [String]) {
         prefetches.append(texts)
+    }
+
+    @discardableResult
+    func remark(_ text: String) -> Bool {
+        guard acceptsRemarks else {
+            rejectedRemarks.append(text)
+            return false
+        }
+        remarks.append(text)
+        log.append(.remark(text))
+        return true
+    }
+
+    func prefetchRemarks(_ texts: [String], reserved: String?) {
+        remarkPrefetches.append((texts, reserved))
     }
 }

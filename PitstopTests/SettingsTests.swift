@@ -30,6 +30,8 @@ struct AppSettingsTests {
         #expect(settings.showsRealisticElevation)
         #expect(settings.refreshInterval == 120)
         #expect(settings.rerouteSpacing == 20)
+        #expect(!settings.backseatDriverEnabled)
+        #expect(!settings.backseatDriverChatty)
     }
 
     @Test("Geänderte Werte überstehen einen Neustart")
@@ -48,8 +50,12 @@ struct AppSettingsTests {
         settings.reminderLeadMinutes = 30
         settings.showsTraffic = false
         settings.refreshInterval = 60
+        settings.backseatDriverEnabled = true
+        settings.backseatDriverChatty = true
 
         let reloaded = AppSettings(defaults: defaults)
+        #expect(reloaded.backseatDriverEnabled)
+        #expect(reloaded.backseatDriverChatty)
         #expect(reloaded.routePreferences == RoutePreferences(avoidTolls: true, avoidHighways: false))
         #expect(!reloaded.voiceEnabled)
         #expect(reloaded.audioMixMode == .interrupt)

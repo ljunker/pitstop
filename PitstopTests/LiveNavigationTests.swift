@@ -579,3 +579,281 @@ extension LiveNavigationViewModelTests {
         #expect(provider.calls.map(\.preferences) == [RoutePreferences(avoidTolls: true, avoidHighways: true)])
     }
 }
+
+// MARK: - Bissiger Beifahrer
+
+@MainActor
+@Suite("Bissiger Beifahrer in der Navigation")
+struct BackseatNavigationTests {
+    /// 2 km nach Norden, Manöver nach 1,5 km.
+    private static func maneuverProvider() -> MockRouteProvider {
+        let path = line(origin, point(2000), segments: 20)
+        return MockRouteProvider { _, _, _ in
+            [RouteOption(
+                name: "Teststraße", travelTime: 20 * 60, distance: 2000, path: path,
+                steps: [
+                    RouteStep(instructions: "", distance: 0, path: [origin]),
+                    RouteStep(instructions: "Rechts abbiegen", distance: 1500, path: Array(path[...15])),
+                    RouteStep(instructions: "Das Ziel befindet sich rechts", distance: 500, path: Array(path[15...])),
+                ]
+            )]
+        }
+    }
+
+    private static func directAndDetour() -> MockRouteProvider {
+        MockRouteProvider { start, end, _ in
+            [
+                route(from: start, to: end, minutes: 25, name: "Umweg", via: point(2500, east: 1500)),
+                route(from: start, to: end, minutes: 20, name: "Direkt"),
+            ]
+        }
+    }
+
+    private func makeNavigation(provider: MockRouteProvider, clock: TestClock) -> LiveNavigationViewModel {
+        LiveNavigationViewModel(
+            request: PlanRequest(
+                waypoints: [
+                    Waypoint(name: "Start", coordinate: origin, stayDuration: 0),
+                    Waypoint(name: "Ziel", coordinate: point(5000), stayDuration: 0),
+                ],
+                mode: .departure,
+                referenceDate: time(8)
+            ),
+            schedule: nil,
+            startIndex: 1,
+            routeProvider: provider,
+            travelTimeProvider: MockTravelTimeProvider { _, _, _ in 0 },
+            now: { clock.now }
+        )
+    }
+
+    /// Kommentiert jedes Ereignis, ohne Mindestabstand; der Sicherheitsabstand gilt unverändert.
+    private func makeDriver(clock: TestClock) -> BackseatDriver {
+        let driver = BackseatDriver(defaults: nil, now: { clock.now }, random: { 0.5 }, tuning: .chatty)
+        driver.startTrip()
+        return driver
+    }
+
+    private func isRemark(_ entry: AnnouncementRecorder.Entry) -> Bool {
+        if case .remark = entry { return true }
+        return false
+    }
+
+    /// Jede Bemerkung folgt direkt auf eine Ansage, nie umgekehrt oder zu Beginn.
+    private func expectRemarksFollowAnnouncements(_ log: [AnnouncementRecorder.Entry]) {
+        for (index, entry) in log.enumerated() where isRemark(entry) {
+            #expect(index > 0 && !isRemark(log[index - 1]), "Bemerkung ohne vorausgehende Ansage an Stelle \(index)")
+        }
+    }
+
+    @Test("Bemerkungen kommen nach Ansagen, nie nach der 300-m- oder Jetzt-Ansage")
+    func remarksFollowAnnouncements() async {
+        let clock = TestClock(time(8))
+        let recorder = AnnouncementRecorder()
+        let navigation = makeNavigation(provider: Self.maneuverProvider(), clock: clock)
+        navigation.announcer = recorder
+        navigation.backseatDriver = makeDriver(clock: clock)
+        await navigation.handle(fix(origin))
+        await navigation.startGuidance()
+
+        for meters in [520.0, 1200, 1480, 1490] {
+            await navigation.handle(fix(point(meters), speed: 14))
+        }
+
+        let kinds = recorder.log.map(isRemark)
+        // Start, Bemerkung, 1 km, Bemerkung, 300 m, jetzt.
+        #expect(kinds == [false, true, false, true, false, false])
+        expectRemarksFollowAnnouncements(recorder.log)
+        #expect(recorder.texts == [
+            "Route zu Ziel gestartet.",
+            "In einem Kilometer: Rechts abbiegen",
+            "In 300 Metern: Rechts abbiegen",
+            "Rechts abbiegen",
+        ])
+    }
+
+    @Test("Zu nahes Manöver: die Bemerkung wartet und entfällt nach der 300-m-Ansage")
+    func gateBlocksNearManeuver() async {
+        let clock = TestClock(time(8))
+        let recorder = AnnouncementRecorder()
+        let driver = makeDriver(clock: clock)
+        let navigation = makeNavigation(provider: Self.maneuverProvider(), clock: clock)
+        navigation.announcer = recorder
+        navigation.backseatDriver = driver
+        await navigation.handle(fix(origin))
+        await navigation.startGuidance()
+        let remarksAfterStart = recorder.remarks.count
+
+        // 980 m bei 60 m/s sind 16 Sekunden: zu knapp.
+        await navigation.handle(fix(point(520), speed: 60))
+        #expect(recorder.remarks.count == remarksAfterStart)
+        #expect(driver.pending != nil)
+        // 300-m-Ansage: Abstand formal ausreichend, aber für dieses Manöver ist es zu spät.
+        await navigation.handle(fix(point(1200), speed: 5))
+        await navigation.handle(fix(point(1480), speed: 5))
+        #expect(recorder.remarks.count == remarksAfterStart)
+        #expect(recorder.log.suffix(3).allSatisfy { !isRemark($0) })
+        #expect(driver.statistics.categories.values.reduce(0) { $0 + $1.gateClosed } >= 3)
+    }
+
+    @Test("Verzögerte Zustellung, sobald das Manöver weit genug weg ist")
+    func delayedDeliveryWhenGateOpens() async {
+        let clock = TestClock(time(8))
+        let recorder = AnnouncementRecorder()
+        let navigation = makeNavigation(provider: Self.maneuverProvider(), clock: clock)
+        navigation.announcer = recorder
+        navigation.backseatDriver = makeDriver(clock: clock)
+        await navigation.handle(fix(origin))
+        await navigation.startGuidance()
+        let remarksAfterStart = recorder.remarks.count
+
+        await navigation.handle(fix(point(520), speed: 60))
+        #expect(recorder.remarks.count == remarksAfterStart)
+        clock.advance(by: 10)
+        // 850 m bei 10 m/s: genug Abstand, die Bemerkung kommt nachträglich.
+        await navigation.handle(fix(point(650), speed: 10))
+        #expect(recorder.remarks.count == remarksAfterStart + 1)
+        expectRemarksFollowAnnouncements(recorder.log)
+    }
+
+    @Test("Ohne Cache-Treffer wird später erneut versucht; nach der Frist entfällt die Bemerkung")
+    func retriesUntilExpiry() async {
+        let clock = TestClock(time(8))
+        let recorder = AnnouncementRecorder()
+        recorder.acceptsRemarks = false
+        let driver = makeDriver(clock: clock)
+        let navigation = makeNavigation(provider: Self.maneuverProvider(), clock: clock)
+        navigation.announcer = recorder
+        navigation.backseatDriver = driver
+        await navigation.handle(fix(origin))
+        await navigation.startGuidance()
+        #expect(recorder.rejectedRemarks.count == 1)
+
+        // Neural-Stimme hat inzwischen gerendert: Die Startbemerkung kommt nachträglich.
+        recorder.acceptsRemarks = true
+        await navigation.handle(fix(point(50)))
+        #expect(recorder.remarks.count == 1)
+        #expect(recorder.remarks.first == recorder.rejectedRemarks.first)
+
+        // Zweiter Fall: zu spät spielbar.
+        recorder.acceptsRemarks = false
+        driver.register(.unmuted)
+        await navigation.handle(fix(point(60)))
+        clock.advance(by: driver.tuning.deliveryWindow + 1)
+        recorder.acceptsRemarks = true
+        await navigation.handle(fix(point(70)))
+        #expect(recorder.remarks.count == 1)
+        #expect(driver.statistics.expired == 1)
+    }
+
+    @Test("Nach einer Neuberechnung kommt die Bemerkung zur neuen Route")
+    func remarkAfterReroute() async {
+        let clock = TestClock(time(8))
+        let recorder = AnnouncementRecorder()
+        let navigation = makeNavigation(provider: Self.directAndDetour(), clock: clock)
+        await navigation.handle(fix(origin))
+        await navigation.startGuidance()
+        let driver = makeDriver(clock: clock)
+        navigation.announcer = recorder
+        navigation.backseatDriver = driver
+        let away = point(500, east: 300)
+
+        clock.advance(by: 5)
+        for _ in 0..<3 { await navigation.handle(fix(away)) }
+        clock.advance(by: 20)
+        await navigation.handle(fix(away))
+
+        #expect(driver.rerouteCount == 1)
+        #expect(recorder.log.suffix(2).first == .announcement("Route wird neu berechnet."))
+        #expect(recorder.log.last.map(isRemark) == true)
+    }
+
+    @Test("Ziel erreicht: Bemerkung nach der Ankunftsansage, ohne Manöver-Abstand")
+    func remarkAfterArrival() async {
+        let clock = TestClock(time(8))
+        let recorder = AnnouncementRecorder()
+        let navigation = makeNavigation(provider: Self.maneuverProvider(), clock: clock)
+        navigation.announcer = recorder
+        navigation.backseatDriver = makeDriver(clock: clock)
+        await navigation.handle(fix(origin))
+        await navigation.startGuidance()
+        for meters in [520.0, 1200, 1480, 1600, 1990] {
+            await navigation.handle(fix(point(meters), speed: 14))
+        }
+
+        #expect(navigation.phase == .finished)
+        #expect(recorder.log.suffix(2).first == .announcement("Du hast dein Ziel Ziel erreicht."))
+        #expect(recorder.log.last.map(isRemark) == true)
+    }
+
+    @Test("Abbruch: sofort und ohne Manöver-Abstand, ohne Cache-Treffer gar nicht")
+    func cancellation() async {
+        let clock = TestClock(time(8))
+        let recorder = AnnouncementRecorder()
+        let navigation = makeNavigation(provider: Self.maneuverProvider(), clock: clock)
+        await navigation.handle(fix(origin))
+        await navigation.startGuidance()
+        let driver = makeDriver(clock: clock)
+        navigation.announcer = recorder
+        navigation.backseatDriver = driver
+
+        navigation.handleCancellation()
+        #expect(recorder.remarks.count == 1)
+
+        recorder.acceptsRemarks = false
+        driver.startTrip()
+        navigation.handleCancellation()
+        #expect(recorder.remarks.count == 1)
+        #expect(driver.statistics.dropped(.notPlayable) == 1)
+    }
+
+    @Test("Der vorab gerenderte Startsatz ist der gesprochene; der Abbruch-Satz hat einen festen Platz")
+    func prefetchesStartAndCancellation() async {
+        let clock = TestClock(time(8))
+        let recorder = AnnouncementRecorder()
+        let navigation = makeNavigation(provider: Self.maneuverProvider(), clock: clock)
+        navigation.announcer = recorder
+        navigation.backseatDriver = makeDriver(clock: clock)
+        await navigation.handle(fix(origin))
+
+        let prefetch = recorder.remarkPrefetches.last
+        #expect(prefetch?.reserved != nil)
+        await navigation.startGuidance()
+        #expect(recorder.remarks.first == prefetch?.texts.first)
+
+        await navigation.handle(fix(point(100)))
+        let guiding = recorder.remarkPrefetches.last
+        #expect((guiding?.texts.count ?? 0) <= BackseatDriver.prefetchLimit)
+        #expect(guiding?.reserved != nil)
+    }
+
+    @Test("Modus aus: Ansagen und Vorab-Rendern exakt wie vorher; Modus an ändert keine Anweisung")
+    func offModeIsUnchanged() async {
+        func run(withDriver: Bool) async -> AnnouncementRecorder {
+            let clock = TestClock(time(8))
+            let recorder = AnnouncementRecorder()
+            let navigation = makeNavigation(provider: Self.maneuverProvider(), clock: clock)
+            navigation.announcer = recorder
+            if withDriver { navigation.backseatDriver = makeDriver(clock: clock) }
+            await navigation.handle(fix(origin))
+            await navigation.startGuidance()
+            for meters in [400.0, 520, 650, 1200, 1300, 1480, 1490, 1600, 1990] {
+                clock.advance(by: 30)
+                await navigation.handle(fix(point(meters), speed: 14))
+            }
+            navigation.handleUnmute()
+            navigation.handleCancellation()
+            return recorder
+        }
+        let off = await run(withDriver: false)
+        let on = await run(withDriver: true)
+
+        #expect(off.remarks.isEmpty)
+        #expect(off.remarkPrefetches.isEmpty)
+        #expect(off.rejectedRemarks.isEmpty)
+        #expect(off.texts == on.texts)
+        #expect(off.urgencies == on.urgencies)
+        #expect(off.prefetches == on.prefetches)
+        #expect(!on.remarks.isEmpty)
+    }
+}

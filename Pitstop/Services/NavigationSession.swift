@@ -15,11 +15,13 @@ final class NavigationSession {
     private(set) var navigation: LiveNavigationViewModel?
     let location = LocationService()
     let voice = VoiceGuidance()
+    /// Lebt so lange wie die App, damit sich Sätze nicht bei jeder Fahrt wiederholen.
+    let backseatDriver = BackseatDriver()
 
     var isActive: Bool { navigation != nil }
 
     func start(tripName: String, request: PlanRequest, schedule: TripSchedule?, startIndex: Int) {
-        end()
+        finish(cancelling: false)
         let navigation = LiveNavigationViewModel(request: request, schedule: schedule, startIndex: startIndex)
         apply(AppSettings.shared, to: navigation)
         navigation.announcer = voice
@@ -44,6 +46,24 @@ final class NavigationSession {
         voice.isMuted = !settings.voiceEnabled
         voice.mixMode = settings.audioMixMode
         prepareNeuralVoice(settings)
+        applyBackseatDriver(settings, to: navigation)
+    }
+
+    /// Ohne aktivierten Modus bekommt die Navigation keinen Beifahrer und verhält sich wie bisher.
+    private func applyBackseatDriver(_ settings: AppSettings, to navigation: LiveNavigationViewModel) {
+        // Erst nach `isMuted`, sonst meldete schon die Übernahme der Einstellung ein Aufheben.
+        guard settings.backseatDriverEnabled else {
+            voice.onUnmute = nil
+            return
+        }
+        #if DEBUG
+        backseatDriver.tuning = settings.backseatDriverChatty ? .chatty : .standard
+        #else
+        backseatDriver.tuning = .standard
+        #endif
+        backseatDriver.startTrip()
+        navigation.backseatDriver = backseatDriver
+        voice.onUnmute = { [weak navigation] in navigation?.handleUnmute() }
     }
 
     /// Lädt die Neural-Stimme im Hintergrund, falls gewünscht, installiert und die Gerätesprache
@@ -67,11 +87,22 @@ final class NavigationSession {
     }
 
     func end() {
-        guard navigation != nil else { return }
+        finish(cancelling: true)
+    }
+
+    /// - Parameter cancelling: Die Fahrt endet auf Wunsch, nicht durch den Start einer neuen.
+    private func finish(cancelling: Bool) {
+        guard let navigation else { return }
         location.onFix = nil
         location.stop()
+        if navigation.backseatDriver != nil {
+            // Vor `release()`: Eine angenommene Bemerkung spielt danach noch zu Ende.
+            if cancelling { navigation.handleCancellation() }
+            backseatDriver.finishTrip()
+        }
+        voice.onUnmute = nil
         voice.release()
-        navigation = nil
+        self.navigation = nil
     }
 }
 
