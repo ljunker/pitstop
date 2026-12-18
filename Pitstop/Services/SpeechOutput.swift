@@ -30,31 +30,40 @@ protocol NeuralAudioOutput: AnyObject {
 final class SystemSpeech: NSObject, SystemSpeechOutput, AVSpeechSynthesizerDelegate {
     private let synthesizer = AVSpeechSynthesizer()
     var onFinish: (() -> Void)?
+    /// Übergebene, noch nicht beendete Sätze. `synthesizer.isSpeaking` wird erst wahr, wenn die
+    /// Ausgabe tatsächlich beginnt; bis dahin darf z. B. keine Bemerkung dazwischenspielen.
+    private var queuedUtterances = 0
 
     override init() {
         super.init()
         synthesizer.delegate = self
     }
 
-    var isSpeaking: Bool { synthesizer.isSpeaking }
+    var isSpeaking: Bool { synthesizer.isSpeaking || queuedUtterances > 0 }
 
     func speak(_ text: String, voice: AVSpeechSynthesisVoice?) {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
+        queuedUtterances += 1
         synthesizer.speak(utterance)
     }
 
     func stop() {
-        guard synthesizer.isSpeaking else { return }
+        guard isSpeaking else { return }
         synthesizer.stopSpeaking(at: .immediate)
     }
 
+    private func utteranceEnded() {
+        queuedUtterances = max(0, queuedUtterances - 1)
+        onFinish?()
+    }
+
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor [weak self] in self?.onFinish?() }
+        Task { @MainActor [weak self] in self?.utteranceEnded() }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        Task { @MainActor [weak self] in self?.onFinish?() }
+        Task { @MainActor [weak self] in self?.utteranceEnded() }
     }
 }
 

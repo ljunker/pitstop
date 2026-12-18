@@ -8,6 +8,15 @@ protocol SpeechAnnouncing: AnyObject {
     func announce(_ text: String, urgency: AnnouncementUrgency)
     /// Rendert absehbare Ansagen vorab, damit sie ohne Verzögerung kommen. Optional.
     func prefetch(_ texts: [String])
+    /// Spricht eine Bemerkung des Beifahrers nach der laufenden bzw. anstehenden Ansage, sonst
+    /// sofort. `false`, wenn sie jetzt nicht spielbar ist (kein Cache-Treffer, Neural-Stimme nicht
+    /// bereit, stumm); dann darf es später erneut versucht werden. Einmal angenommen, entfällt
+    /// sie trotzdem, sobald eine neue Ansage kommt oder stumm geschaltet wird.
+    @discardableResult
+    func remark(_ text: String) -> Bool
+    /// Rendert absehbare Bemerkungen mit niedrigerer Priorität als Ansagen vor. `reserved` hat
+    /// einen eigenen Cache-Platz, den die übrigen Bemerkungen nicht verdrängen.
+    func prefetchRemarks(_ texts: [String], reserved: String?)
 }
 
 extension SpeechAnnouncing {
@@ -16,6 +25,11 @@ extension SpeechAnnouncing {
     }
 
     func prefetch(_ texts: [String]) {}
+
+    @discardableResult
+    func remark(_ text: String) -> Bool { false }
+
+    func prefetchRemarks(_ texts: [String], reserved: String?) {}
 }
 
 /// Wie lange eine Ansage auf die Neural-Stimme warten darf, bevor die Systemstimme spricht.
@@ -41,6 +55,10 @@ nonisolated enum AnnouncementUrgency: Sendable {
 ///   nicht gecachte Ansagen direkt an die Systemstimme, damit sich nichts staut.
 /// - Generationsnummer: Jede Ansage, Stummschaltung und Unterbrechung zählt sie hoch. Abgespielt
 ///   wird nur, was zur aktuellen Generation gehört; veraltete Ansagen werden verworfen.
+/// - Bemerkungen (`remark`): zählen die Generation nicht hoch, sondern hängen sich an die
+///   aktuelle. Sie spielen erst, wenn die Ansage dieser Generation zu Ende ist, und nur aus dem
+///   eigenen kleinen Cache. Jede neue Ansage bricht sie damit ab, und sie belegen nie den
+///   Renderer, wenn eine Ansage ihn braucht.
 @Observable
 final class VoiceGuidance: SpeechAnnouncing {
     enum NeuralState: Equatable {
@@ -53,12 +71,19 @@ final class VoiceGuidance: SpeechAnnouncing {
 
     var isMuted = false {
         didSet {
-            guard isMuted else { return }
+            guard isMuted else {
+                if oldValue { onUnmute?() }
+                return
+            }
             generation &+= 1
+            pendingRemark = nil
             stopPlayback()
             deactivateSessionIfIdle()
         }
     }
+
+    /// Wird aufgerufen, wenn die Stummschaltung aufgehoben wird.
+    @ObservationIgnored var onUnmute: (() -> Void)?
 
     @ObservationIgnored var mixMode: AudioMixMode = .duck
     private(set) var neuralState: NeuralState = .inactive
@@ -71,6 +96,11 @@ final class VoiceGuidance: SpeechAnnouncing {
     /// rund 370 ms, zweiteilige Sätze („In 300 Metern: …“) 750–970 ms.
     @ObservationIgnored var relaxedRenderBudget: Duration = .milliseconds(1500)
     nonisolated static let cacheLimit = 12
+    /// Plätze für wechselnde Bemerkungen, zusätzlich zu `cacheLimit`.
+    nonisolated static let remarkCacheLimit = 3
+    /// Bemerkungen über die Systemstimme sprechen, wenn die Neural-Stimme fehlt. Mit der
+    /// Roboterstimme sind sie nicht witzig, deshalb aus.
+    nonisolated static let remarksUseSystemVoice = false
     /// Freier Speicher, der nach dem Laden des Modells mindestens übrig bleiben muss.
     nonisolated static let loadReserve = 250 * 1024 * 1024
     /// Darunter wird nicht mehr vorab gerendert.
@@ -107,6 +137,24 @@ final class VoiceGuidance: SpeechAnnouncing {
     @ObservationIgnored private var prefetchQueue: [String] = []
     @ObservationIgnored private var observers: [Task<Void, Never>] = []
 
+    // MARK: Zustand der Bemerkungen
+
+    /// Wechselnde Bemerkungen, höchstens `remarkCacheLimit`, älteste zuerst.
+    @ObservationIgnored private var remarkCache: [(text: String, speech: RenderedSpeech)] = []
+    /// Fester Platz für eine Bemerkung, die ohne Vorlauf kommen muss (Abbruch).
+    @ObservationIgnored private var reservedRemark: (text: String, speech: RenderedSpeech?)?
+    @ObservationIgnored private var remarkPrefetchQueue: [String] = []
+    /// Angenommene Bemerkung, die auf das Ende der Ansage ihrer Generation wartet.
+    @ObservationIgnored private var pendingRemark: (text: String, speech: RenderedSpeech?, generation: UInt64)?
+    /// Generation einer Ansage, die angenommen, aber noch nicht abgespielt wird (z. B. beim Rendern).
+    @ObservationIgnored private var announcementPending: UInt64?
+
+    private enum RenderTarget {
+        case announcement
+        case remark
+        case reservedRemark
+    }
+
     private static let log = Logger(subsystem: "de.kryptikk.Pitstop", category: "VoiceGuidance")
 
     init(
@@ -120,8 +168,8 @@ final class VoiceGuidance: SpeechAnnouncing {
         self.audio = audio ?? NeuralAudioPlayer()
         self.makeEngine = makeEngine
         self.availableMemory = availableMemory
-        self.system.onFinish = { [weak self] in self?.deactivateSessionIfIdle() }
-        self.audio.onInterrupted = { [weak self] in self?.deactivateSessionIfIdle() }
+        self.system.onFinish = { [weak self] in self?.playbackEnded() }
+        self.audio.onInterrupted = { [weak self] in self?.playbackEnded() }
         if observesSystemEvents { observeSystemEvents() }
     }
 
@@ -188,6 +236,7 @@ final class VoiceGuidance: SpeechAnnouncing {
         cache.removeAll()
         cacheOrder.removeAll()
         prefetchQueue.removeAll()
+        dropRemarkCache()
         if let engine {
             Task { await engine.unload() }
         }
@@ -207,7 +256,9 @@ final class VoiceGuidance: SpeechAnnouncing {
         guard !isMuted, !text.isEmpty else { return }
         generation &+= 1
         let current = generation
-        // Eine neue Ansage ersetzt eine noch laufende, die damit überholt ist.
+        announcementPending = current
+        // Eine neue Ansage ersetzt eine noch laufende, die damit überholt ist – auch eine Bemerkung.
+        pendingRemark = nil
         stopPlayback()
 
         guard neuralState == .ready, let engine, ensureMemoryHeadroom() else {
@@ -254,6 +305,106 @@ final class VoiceGuidance: SpeechAnnouncing {
         pumpPrefetch()
     }
 
+    // MARK: - Bemerkungen
+
+    @discardableResult
+    func remark(_ text: String) -> Bool {
+        guard !isMuted, !text.isEmpty else { return false }
+        let speech: RenderedSpeech?
+        if neuralState == .ready, engine != nil, let cached = cachedRemark(for: text) {
+            speech = cached
+        } else if Self.remarksUseSystemVoice {
+            speech = nil
+        } else {
+            Self.log.debug("Bemerkung verworfen: \(self.neuralState == .ready ? "nicht im Cache" : "Neural-Stimme nicht bereit", privacy: .public)")
+            return false
+        }
+        pendingRemark = (text, speech, generation)
+        playPendingRemarkIfIdle()
+        return true
+    }
+
+    func prefetchRemarks(_ texts: [String], reserved: String?) {
+        // Nicht mehr vorhergesagte Bemerkungen geben ihren Platz frei.
+        let wanted = Set(texts)
+        remarkCache.removeAll { !wanted.contains($0.text) }
+        if let reserved, !reserved.isEmpty {
+            if reservedRemark?.text != reserved { reservedRemark = (reserved, nil) }
+        } else {
+            reservedRemark = nil
+        }
+        // Reihenfolge: die vorderste (ausstehende) Bemerkung, dann der reservierte Platz, dann der Rest.
+        var queue: [String] = []
+        var seen = Set<String>()
+        var ordered = Array(texts.prefix(Self.remarkCacheLimit))
+        if let reserved = reservedRemark?.text {
+            ordered.insert(reserved, at: min(1, ordered.count))
+        }
+        for text in ordered where !text.isEmpty && cachedRemark(for: text, touch: false) == nil && seen.insert(text).inserted {
+            queue.append(text)
+        }
+        remarkPrefetchQueue = queue
+        pumpPrefetch()
+    }
+
+    /// Spielt die angenommene Bemerkung, sobald keine Ansage ihrer Generation mehr aussteht oder läuft.
+    private func playPendingRemarkIfIdle() {
+        guard let remark = pendingRemark else { return }
+        guard remark.generation == generation, !isMuted else {
+            pendingRemark = nil
+            return
+        }
+        guard announcementPending != generation, !isSpeaking else { return }
+        pendingRemark = nil
+        if let speech = remark.speech {
+            Self.log.debug("Bemerkung neural aus dem Cache")
+            playNeural(speech, text: remark.text, generation: generation, fallsBackToSystemVoice: Self.remarksUseSystemVoice)
+        } else {
+            speakWithSystemVoice(remark.text, generation: generation)
+        }
+    }
+
+    /// Nach dem Ende einer Wiedergabe: eine wartende Bemerkung spielen oder die Session freigeben.
+    private func playbackEnded() {
+        playPendingRemarkIfIdle()
+        deactivateSessionIfIdle()
+    }
+
+    private func cachedRemark(for text: String, touch: Bool = true) -> RenderedSpeech? {
+        if let reservedRemark, reservedRemark.text == text, let speech = reservedRemark.speech {
+            return speech
+        }
+        guard let index = remarkCache.firstIndex(where: { $0.text == text }) else { return nil }
+        let entry = remarkCache[index]
+        if touch {
+            remarkCache.remove(at: index)
+            remarkCache.append(entry)
+        }
+        return entry.speech
+    }
+
+    private func storeRemark(_ speech: RenderedSpeech, for text: String, reserved: Bool) {
+        if reserved {
+            if reservedRemark?.text == text { reservedRemark = (text, speech) }
+            return
+        }
+        remarkCache.removeAll { $0.text == text }
+        remarkCache.append((text, speech))
+        while remarkCache.count > Self.remarkCacheLimit {
+            remarkCache.removeFirst()
+        }
+    }
+
+    /// Bemerkungen sind verzichtbar und geben ihren Speicher als Erste frei.
+    private func dropRemarkCache() {
+        remarkCache.removeAll()
+        reservedRemark = reservedRemark.map { ($0.text, nil) }
+        remarkPrefetchQueue.removeAll()
+    }
+
+    /// Anzahl gerenderter Bemerkungen im Cache, inklusive reserviertem Platz. Für Tests.
+    var cachedRemarkCount: Int { remarkCache.count + (reservedRemark?.speech == nil ? 0 : 1) }
+
     /// Spielt einen Probesatz ohne Zeitbudget, z. B. in den Einstellungen.
     func speakPreview(_ text: String) async {
         guard neuralState == .ready, let engine else {
@@ -271,7 +422,7 @@ final class VoiceGuidance: SpeechAnnouncing {
 
     // MARK: - Rendern
 
-    private func startRender(_ text: String, engine: any NeuralSpeechEngine) -> Task<RenderedSpeech?, Never> {
+    private func startRender(_ text: String, engine: any NeuralSpeechEngine, target: RenderTarget = .announcement) -> Task<RenderedSpeech?, Never> {
         renderCounter += 1
         let id = renderCounter
         let epoch = engineEpoch
@@ -282,26 +433,43 @@ final class VoiceGuidance: SpeechAnnouncing {
             let elapsed = ContinuousClock.now - start
             Self.log.debug("Gerendert in \(elapsed.formatted(.units(allowed: [.milliseconds])), privacy: .public): \(text, privacy: .private)")
             if let speech, epoch == engineEpoch {
-                store(speech, for: text)
+                switch target {
+                case .announcement: store(speech, for: text)
+                case .remark: storeRemark(speech, for: text, reserved: false)
+                case .reservedRemark: storeRemark(speech, for: text, reserved: true)
+                }
             }
             pumpPrefetch()
             return speech
         }
-        inFlight = (id, text, task)
+        // Ansagen dürfen auf einen laufenden Render desselben Texts warten, Bemerkungen nicht:
+        // Eine Bemerkung hat keinen Ansagetext, auf den sich eine Ansage stützen könnte.
+        inFlight = (id, target == .announcement ? text : "", task)
         return task
     }
 
+    /// Rendert vorab: erst alle Ansagen, dann Bemerkungen. Unter `prefetchFloor` werden zuerst die
+    /// Bemerkungen verworfen, danach die Warteschlange der Ansagen.
     private func pumpPrefetch() {
         guard neuralState == .ready, let engine, !isRendering else { return }
         while let next = prefetchQueue.first, cache[next] != nil {
             prefetchQueue.removeFirst()
         }
-        guard !prefetchQueue.isEmpty else { return }
+        while let next = remarkPrefetchQueue.first, cachedRemark(for: next, touch: false) != nil {
+            remarkPrefetchQueue.removeFirst()
+        }
+        guard !prefetchQueue.isEmpty || !remarkPrefetchQueue.isEmpty else { return }
         guard ensureMemoryHeadroom(), hasHeadroom(Self.prefetchFloor) else {
+            dropRemarkCache()
             prefetchQueue.removeAll()
             return
         }
-        _ = startRender(prefetchQueue.removeFirst(), engine: engine)
+        if !prefetchQueue.isEmpty {
+            _ = startRender(prefetchQueue.removeFirst(), engine: engine)
+            return
+        }
+        let text = remarkPrefetchQueue.removeFirst()
+        _ = startRender(text, engine: engine, target: reservedRemark?.text == text ? .reservedRemark : .remark)
     }
 
     /// Ergebnis eines Renders, wenn es innerhalb des Budgets kommt, sonst `nil`. Der Render
@@ -386,10 +554,11 @@ final class VoiceGuidance: SpeechAnnouncing {
                 return
             }
             self.system.speak(text, voice: voice)
+            self.announcementStarted(current)
         }
     }
 
-    private func playNeural(_ speech: RenderedSpeech, text: String, generation current: UInt64) {
+    private func playNeural(_ speech: RenderedSpeech, text: String, generation current: UInt64, fallsBackToSystemVoice: Bool = true) {
         let options = sessionOptions
         enqueueSessionWork { [weak self] in
             await Self.activateSession(options: options)
@@ -399,12 +568,21 @@ final class VoiceGuidance: SpeechAnnouncing {
                 return
             }
             do {
-                try self.audio.play(speech) { [weak self] in self?.deactivateSessionIfIdle() }
+                try self.audio.play(speech) { [weak self] in self?.playbackEnded() }
             } catch {
                 Self.log.error("Audio-Engine startet nicht: \(error.localizedDescription, privacy: .public)")
-                self.system.speak(text, voice: self.systemVoice)
+                if fallsBackToSystemVoice { self.system.speak(text, voice: self.systemVoice) }
             }
+            self.announcementStarted(current)
         }
+    }
+
+    /// Die Ansage dieser Generation spielt (oder ist schon fertig); eine Bemerkung wartet jetzt
+    /// nur noch auf das Ende der Wiedergabe.
+    private func announcementStarted(_ current: UInt64) {
+        guard announcementPending == current else { return }
+        announcementPending = nil
+        playPendingRemarkIfIdle()
     }
 
     private func stopPlayback() {
