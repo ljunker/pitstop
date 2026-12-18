@@ -582,6 +582,7 @@ extension LiveNavigationViewModelTests {
 
 // MARK: - Bissiger Beifahrer
 
+@MainActor
 @Suite("Bissiger Beifahrer in der Navigation")
 struct BackseatNavigationTests {
     /// 2 km nach Norden, Manöver nach 1,5 km.
