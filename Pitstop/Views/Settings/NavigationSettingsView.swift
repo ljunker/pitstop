@@ -7,6 +7,10 @@ struct NavigationSettingsView: View {
     /// nur eine Stimme zum Probehören geladen.
     @State private var preview: (voice: NeuralVoice, guidance: VoiceGuidance)?
     @State private var previewLoading: NeuralVoice?
+    /// Systemstimme zum Probehören, wenn keine Neural-Stimme geladen ist.
+    @State private var systemPreview: VoiceGuidance?
+    /// Zieht Probesätze, ohne die Shuffle-Bags der Fahrten zu verbrauchen.
+    @State private var remarkSampler = BackseatDriver(defaults: nil)
 
     var body: some View {
         Form {
@@ -27,10 +31,16 @@ struct NavigationSettingsView: View {
                     }
                 }
                 .disabled(!settings.voiceEnabled)
+                Toggle("Bissiger Beifahrer", isOn: $settings.backseatDriverEnabled)
+                    .disabled(!settings.voiceEnabled)
+                remarkPreviewRow
             } header: {
                 Text("Ansagen")
             } footer: {
-                Text("Legt fest, ob Musik und Podcasts während einer Ansage leiser werden oder pausieren. Während der Fahrt lassen sich Ansagen jederzeit stumm schalten.")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Legt fest, ob Musik und Podcasts während einer Ansage leiser werden oder pausieren. Während der Fahrt lassen sich Ansagen jederzeit stumm schalten.")
+                    Text("Bissiger Beifahrer: Gelegentliche freche Kommentare. Anweisungen bleiben unverändert.")
+                }
             }
 
             neuralVoiceSections
@@ -178,9 +188,40 @@ struct NavigationSettingsView: View {
         store.delete(voice)
     }
 
-    private func playPreview(_ voice: NeuralVoice) {
+    // MARK: - Bissiger Beifahrer
+
+    private var remarkPreviewRow: some View {
+        Button {
+            playRemarkPreview()
+        } label: {
+            HStack {
+                Label("Probehören", systemImage: "play.circle")
+                Spacer()
+                if previewLoading != nil {
+                    ProgressView()
+                }
+            }
+        }
+        .disabled(!settings.voiceEnabled || previewLoading != nil)
+        .accessibilityHint("Spricht eine zufällige Bemerkung des Beifahrers")
+    }
+
+    /// Spricht einen zufälligen Satz mit der gewählten natürlichen Stimme. Ist keine geladen, ausnahmsweise
+    /// mit der Systemstimme, damit man überhaupt etwas hört; während der Fahrt entfallen Bemerkungen dann.
+    private func playRemarkPreview() {
+        guard let sample = remarkSampler.sample() else { return }
+        let voice = settings.neuralVoice
+        if settings.prefersNeuralVoice, store.installedDirectory(for: voice) != nil {
+            playPreview(voice, sample: sample)
+            return
+        }
+        let guidance = systemPreview ?? VoiceGuidance()
+        systemPreview = guidance
+        guidance.announce(sample)
+    }
+
+    private func playPreview(_ voice: NeuralVoice, sample: String = "In 300 Metern rechts abbiegen auf die Hauptstraße.") {
         guard let directory = store.installedDirectory(for: voice) else { return }
-        let sample = "In 300 Metern rechts abbiegen auf die Hauptstraße."
         if let preview, preview.voice == voice, preview.guidance.neuralState == .ready {
             Task { await preview.guidance.speakPreview(sample) }
             return
@@ -202,6 +243,7 @@ struct NavigationSettingsView: View {
         preview?.guidance.release()
         preview = nil
         previewLoading = nil
+        systemPreview = nil
     }
 }
 
